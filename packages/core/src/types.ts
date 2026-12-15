@@ -399,3 +399,90 @@ export interface UpdateSettingsInput {
   defaultHl?: string;
   defaultGl?: string;
 }
+
+export type RiskLevel = 'safe' | 'warning' | 'high_risk';
+
+export type DemonetizationVerdict =
+  | 'low_risk'
+  | 'moderate_risk'
+  | 'high_risk'
+  | 'critical_risk';
+
+export type DemonetizationSignalId =
+  | 'repetitive_thumbnails'
+  | 'repetitive_titles'
+  | 'uniform_duration'
+  | 'upload_velocity'
+  | 'repetitive_scripts'
+  | 'lack_of_opinion'
+  | 'low_format_diversity'
+  | 'weak_brand_identity'
+  | 'ai_voice_human_presence';
+
+export interface DemonetizationQuizInput {
+  voiceSource?: 'human' | 'custom_edited_ai' | 'stock_ai';
+  humanPresence?: 'on_camera_or_cameo' | 'brand_character' | 'none';
+  scriptProcess?:
+    | 'human_or_deep_edit'
+    | 'ai_with_community_opinions'
+    | 'one_shot_ai';
+  visualVariety?:
+    | 'mixed_original_styles'
+    | 'semi_varied_stock'
+    | 'single_template_ai';
+  footageOriginality?:
+    | 'original'
+    | 'transformative_licensed'
+    | 'reused_clips';
+}
+
+export interface DemonetizationSignalResult {
+  id: DemonetizationSignalId;
+  name: string;
+  status: RiskLevel;
+  riskScore: number;
+  weight: number;
+  metricValue: string;
+  evidence: string;
+  recommendation: string;
+  dataSource: 'automated' | 'quiz' | 'hybrid';
+}
+
+export interface DemonetizationProtectiveMove {
+  priority: number;
+  title: string;
+  action: string;
+  impactedSignals: DemonetizationSignalId[];
+}
+
+export interface DemonetizationAiReview {
+  reviewerPerspective: string;
+  topTriggers: string[];
+  channelStrengths: string[];
+  thirtyDayActionPlan: string[];
+}
+
+export interface DemonetizationAuditResult {
+  channel: ChannelSummary;
+  overallRiskScore: number;
+  verdict: DemonetizationVerdict;
+  redFlagCount: number;
+  warningCount: number;
+  safeCount: number;
+  signals: DemonetizationSignalResult[];
+  protectiveMoves: DemonetizationProtectiveMove[];
+  sampledVideosCount: number;
+  sampledThumbnailsCount: number;
+  sampledTranscriptsCount: number;
+  thumbnailSimilarityAvg: number | null;
+  thumbnailSamples: Array<{
+    videoId: string;
+    title: string;
+    thumbnailUrl: string;
+  }>;
+  quizProvided: boolean;
+  disclaimer: string;
+  aiDeepReview: DemonetizationAiReview | null;
+  auditedAt: string;
+}
+

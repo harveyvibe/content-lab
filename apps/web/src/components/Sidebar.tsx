@@ -10,6 +10,7 @@ import {
   Menu,
   Search,
   Settings,
+  ShieldAlert,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ interface HealthStatus {
 const NAV_ITEMS = [
   { href: '/', label: 'Outlier Finder', icon: Flame },
   { href: '/channel', label: 'Channel Breakdown', icon: BarChart3 },
+  { href: '/demonetization', label: 'Demonetization Audit', icon: ShieldAlert },
   { href: '/keywords', label: 'Keyword Explorer', icon: Search },
   { href: '/library', label: 'Swipe File & Watchlist', icon: Bookmark },
   { href: '/settings', label: 'BYOK Settings & MCP', icon: Settings },

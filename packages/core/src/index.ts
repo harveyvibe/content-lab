@@ -56,6 +56,20 @@ export {
 export { scoreVideoPackagingSeo } from './analytics/seo.js';
 
 export {
+  attachDemonetizationAiReview,
+  evaluateDemonetizationRisk,
+} from './analytics/demonetization.js';
+
+export {
+  analyzeThumbnailsVisualSimilarity,
+  computeColorHistogramFromRgba,
+  computeCosineSimilarity,
+  computeDHashFromRgba,
+  computeDHashSimilarity,
+  computePairwiseThumbnailSimilarity,
+} from './analytics/thumbnail-similarity.js';
+
+export {
   buildThumbnailFallbackUrl,
   parseChannelInput,
   parseDurationText,
@@ -101,5 +115,6 @@ export {
 
 export {
   buildAiPromptForTask,
+  buildDemonetizationAiPrompt,
   parseStructuredAiResponse,
 } from './ai/prompts.js';

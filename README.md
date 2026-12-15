@@ -19,10 +19,11 @@ Creator intelligence tools like **vidIQ**, **1of10**, and **YTOutlier** charge r
 | :--- | :--- | :--- |
 | **Outlier Finder & Multiplier** | Paid tier | **Free (Zero-Key Hybrid Engine)** — leave-one-out trimmed median, Long-form vs Shorts isolation, VPH & `1 of 10` rank |
 | **Channel Breakdown & Title Lift** | Paid tier | **Free** — interactive views vs baseline chart + automated title pattern lift analysis |
+| **9-Signal Demonetization Audit** | Paid niche checkers | **Free** — thumbnail visual similarity (`dHash` + color histogram), title/script overlap, upload cadence, duration CV & 5-question quiz |
 | **Keyword Explorer & Competition** | Credit/query limits | **Free** — YouTube Autocomplete expansion + top-10 small-channel breakthrough scoring |
 | **Title / Thumbnail A/B Tracking** | Paid monitoring | **Free** — automatic local SQLite snapshots detect when rivals swap titles or thumbnails |
 | **AI Packaging & Thumbnail Vision** | Marked-up AI credits | **BYOK (Zero Markup)** — OpenAI, Gemini, Anthropic Claude, OpenRouter, **100% Free Local Ollama**, or Custom OpenAI API |
-| **MCP Server & Agent Skills** | Hosted paid MCP | **Included Locally** — `@content-lab/mcp` stdio server (7 tools) + 3 modular `skills/*/SKILL.md` playbooks |
+| **MCP Server & Agent Skills** | Hosted paid MCP | **Included Locally** — `@content-lab/mcp` stdio server (8 tools) + 4 modular `skills/*/SKILL.md` playbooks + `.agents/skills/` (`obra/superpowers`) |
 
 ---
 
@@ -33,14 +34,16 @@ content-lab/
 ├── packages/
 │   ├── core/          # @content-lab/core — Hybrid YouTube Engine (InnerTube + RSS + Data API v3 + Suggest),
 │   │                  # Outlier/SEO math, SQLite/Drizzle persistence, Multi-provider BYOK AI engine
-│   ├── mcp/           # @content-lab/mcp — Stdio MCP server exposing 7 creator research & AI tools
+│   ├── mcp/           # @content-lab/mcp — Stdio MCP server exposing 8 creator research & AI tools
 │   └── extension/     # Phase 2 Chrome/Edge/Brave MV3 overlay extension roadmap
 ├── apps/
 │   └── web/           # @content-lab/web — Next.js 16 + Tailwind v4 Dark Creator Studio dashboard
-├── skills/            # Portable AI Agent Skills (SKILL.md)
+├── skills/            # Portable Creator Agent Skills (SKILL.md)
 │   ├── youtube-outlier-research/
 │   ├── youtube-packaging-coach/
+│   ├── youtube-demonetization-audit/
 │   └── competitor-intelligence/
+├── .agents/skills/    # Git & engineering workflow skills from obra/superpowers (MIT)
 └── scripts/
     └── smoke-test.ts  # Live end-to-end verification (YouTube + Transcript + MCP)
 ```
@@ -117,12 +120,17 @@ Then add Content Lab to **Claude Desktop, Claude Code, Cursor, Codex, or Antigra
 5. `ai_analyze_outlier` — Run configured BYOK AI provider (`outlier_breakdown`, `thumbnail_audit`, `packaging_remix`, `hook_pacing`)
 6. `manage_swipe_file` — List, save, or remove outlier inspiration in SQLite
 7. `manage_watchlist` — Track competitor channels, refresh baselines & inspect A/B swaps
+8. `audit_channel_demonetization` — 9-signal YPP repetitive-content & AI-slop demonetization risk audit (including visual thumbnail similarity & optional 5-question quiz / BYOK AI review)
 
 ### Creator Agent Skills (`skills/`)
 Copy or link the directories inside `skills/` into your agent's skills folder (e.g., `.claude/skills/`):
 - [`skills/youtube-outlier-research/SKILL.md`](skills/youtube-outlier-research/SKILL.md)
 - [`skills/youtube-packaging-coach/SKILL.md`](skills/youtube-packaging-coach/SKILL.md)
+- [`skills/youtube-demonetization-audit/SKILL.md`](skills/youtube-demonetization-audit/SKILL.md)
 - [`skills/competitor-intelligence/SKILL.md`](skills/competitor-intelligence/SKILL.md)
+
+### Git & Engineering Workflow Skills (`.agents/skills/`)
+Workspace agent workflow skills from [`obra/superpowers`](https://github.com/obra/superpowers) (MIT) are installed under `.agents/skills/` (including `using-git-worktrees`, `finishing-a-development-branch`, `brainstorming`, `writing-plans`, `verification-before-completion`).
 
 ---
 

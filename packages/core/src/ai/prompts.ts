@@ -1,6 +1,7 @@
 import type {
   AiAnalysisRecord,
   AiTaskType,
+  DemonetizationAuditResult,
   EnrichedVideo,
   TranscriptResult,
 } from '../types.js';
@@ -168,4 +169,44 @@ export function parseStructuredAiResponse(
     }
     return { rawMarkdown: rawText };
   }
+}
+
+export function buildDemonetizationAiPrompt(
+  audit: DemonetizationAuditResult,
+  sampleTitles: string[],
+  sampleTranscriptOpeners: string[],
+): { systemPrompt: string; userPrompt: string } {
+  const signalSummary = audit.signals
+    .map(
+      (s) =>
+        `- ${s.name}: status=${s.status}, score=${s.riskScore}/100, metric=${s.metricValue} (${s.evidence})`,
+    )
+    .join('\n');
+
+  return {
+    systemPrompt:
+      'You are a YouTube Partner Program (YPP) Monetization Compliance & Content Quality Reviewer. Evaluate repetitive/inauthentic content risks objectively based on empirical channel signals and recent titles/openers. Respond ONLY with valid JSON.',
+    userPrompt: `Review this YouTube channel's 9-signal demonetization audit and provide an honest reviewer-style assessment.
+
+CHANNEL: ${audit.channel.title} (${audit.channel.handle || audit.channel.id})
+OVERALL RISK SCORE: ${audit.overallRiskScore}/100 (${audit.verdict})
+SAMPLED VIDEOS: ${audit.sampledVideosCount} | THUMBNAILS: ${audit.sampledThumbnailsCount} | TRANSCRIPTS: ${audit.sampledTranscriptsCount}
+
+9 SIGNALS:
+${signalSummary}
+
+RECENT TITLES:
+${sampleTitles.slice(0, 12).map((t, i) => `${i + 1}. ${t}`).join('\n')}
+
+TRANSCRIPT OPENERS:
+${sampleTranscriptOpeners.length > 0 ? sampleTranscriptOpeners.map((o, i) => `Video ${i + 1}: "${o}"`).join('\n') : 'No transcripts sampled.'}
+
+Return ONLY valid JSON with exact keys:
+{
+  "reviewerPerspective": "2-3 sentences explaining how a YPP policy reviewer or automated classifier perceives this channel today",
+  "topTriggers": ["2-4 concrete risk triggers or 'No major repetitive triggers detected'"],
+  "channelStrengths": ["2-3 originality or brand strengths protecting monetization"],
+  "thirtyDayActionPlan": ["3-5 concrete changes to reduce risk over the next 30 days"]
+}`,
+  };
 }

@@ -384,6 +384,77 @@ server.registerTool(
   },
 );
 
+server.registerTool(
+  'audit_channel_demonetization',
+  {
+    title: 'Audit Channel Demonetization Risk',
+    description:
+      'Analyze a YouTube channel across 9 YPP repetitive/AI-slop risk signals (thumbnail visual similarity via dHash+color histogram, title formula repetition, duration monotony, upload velocity, script opener overlap, opinion/AI cliché tone, format diversity, brand identity, and voice/human presence). Supports optional 5-question production quiz and optional BYOK AI review.',
+    inputSchema: {
+      channel: z
+        .string()
+        .min(1)
+        .describe('Channel @handle, YouTube channel URL, or UC... ID'),
+      includeThumbnails: z.boolean().optional().default(true),
+      includeTranscripts: z.boolean().optional().default(true),
+      includeAiReview: z.boolean().optional().default(false),
+      voiceSource: z.enum(['human', 'custom_edited_ai', 'stock_ai']).optional(),
+      humanPresence: z
+        .enum(['on_camera_or_cameo', 'brand_character', 'none'])
+        .optional(),
+      scriptProcess: z
+        .enum([
+          'human_or_deep_edit',
+          'ai_with_community_opinions',
+          'one_shot_ai',
+        ])
+        .optional(),
+      visualVariety: z
+        .enum([
+          'mixed_original_styles',
+          'semi_varied_stock',
+          'single_template_ai',
+        ])
+        .optional(),
+      footageOriginality: z
+        .enum(['original', 'transformative_licensed', 'reused_clips'])
+        .optional(),
+    },
+  },
+  async (args) => {
+    try {
+      await ensureDbReady();
+      const quiz =
+        args.voiceSource ||
+        args.humanPresence ||
+        args.scriptProcess ||
+        args.visualVariety ||
+        args.footageOriginality
+          ? {
+              voiceSource: args.voiceSource,
+              humanPresence: args.humanPresence,
+              scriptProcess: args.scriptProcess,
+              visualVariety: args.visualVariety,
+              footageOriginality: args.footageOriginality,
+            }
+          : undefined;
+
+      const audit = await hybridYouTube.auditChannelDemonetization(
+        args.channel,
+        {
+          quiz,
+          includeThumbnails: args.includeThumbnails,
+          includeTranscripts: args.includeTranscripts,
+          includeAiReview: args.includeAiReview,
+        },
+      );
+      return jsonResult(audit);
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
 async function main() {
   await ensureDbReady();
   const transport = new StdioServerTransport();

@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   BarChart3,
@@ -9,6 +10,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -225,7 +227,14 @@ function ChannelBreakdownInner() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href={`/demonetization?q=${encodeURIComponent(data.channel.handle || data.channel.id)}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20"
+                >
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  Demonetization Risk
+                </Link>
                 <button
                   type="button"
                   onClick={toggleWatchlist}

@@ -17,15 +17,24 @@ async function testMcpStdio(mcpEntry: string): Promise<string[]> {
     });
 
     let stdoutBuf = '';
+    let resolved = false;
     const timeout = setTimeout(() => {
+      child.stdin.destroy();
       child.kill();
       reject(new Error('MCP server timed out waiting for tools/list response'));
     }, 15_000);
 
+    child.stdin.on('error', () => {
+      // Ignore EPIPE during teardown
+    });
+
     child.stdout.on('data', (chunk) => {
+      if (resolved) return;
       stdoutBuf += chunk.toString();
-      const lines = stdoutBuf.split(/\r?\n/).filter(Boolean);
-      for (const line of lines) {
+      const parts = stdoutBuf.split(/\r?\n/);
+      stdoutBuf = parts.pop() ?? '';
+      for (const line of parts) {
+        if (!line.trim()) continue;
         try {
           const msg = JSON.parse(line) as {
             id?: number;
@@ -47,9 +56,12 @@ async function testMcpStdio(mcpEntry: string): Promise<string[]> {
               }) + '\n',
             );
           } else if (msg.id === 2 && msg.result?.tools) {
+            resolved = true;
             clearTimeout(timeout);
+            child.stdin.end();
             child.kill();
             resolve(msg.result.tools.map((t) => t.name));
+            return;
           }
         } catch {
           // Ignore partial JSON frames
@@ -149,8 +161,33 @@ async function main() {
       'index.js',
     );
     const tools = await testMcpStdio(mcpDist);
-    assert.equal(tools.length, 7, `Expected 7 MCP tools, got ${tools.length}`);
+    assert.equal(tools.length, 8, `Expected 8 MCP tools, got ${tools.length}`);
     console.log(`   OK: MCP exposed tools: ${tools.join(', ')}`);
+
+    console.log('6) Testing Channel Demonetization Risk Audit (@Fireship)...');
+    const demoAudit = await hybridYouTube.auditChannelDemonetization(
+      '@Fireship',
+      {
+        includeThumbnails: true,
+        includeTranscripts: true,
+      },
+    );
+    assert.equal(
+      demoAudit.signals.length,
+      9,
+      `Expected 9 demonetization signals, got ${demoAudit.signals.length}`,
+    );
+    assert.ok(
+      demoAudit.sampledThumbnailsCount >= 5,
+      `Expected >= 5 sampled thumbnails, got ${demoAudit.sampledThumbnailsCount}`,
+    );
+    assert.ok(
+      demoAudit.overallRiskScore >= 0 && demoAudit.overallRiskScore <= 100,
+      `Expected risk score 0..100, got ${demoAudit.overallRiskScore}`,
+    );
+    console.log(
+      `   OK: risk=${demoAudit.overallRiskScore}% (${demoAudit.verdict}), thumbs=${demoAudit.sampledThumbnailsCount}, avgSim=${demoAudit.thumbnailSimilarityAvg}, transcripts=${demoAudit.sampledTranscriptsCount}`,
+    );
 
     console.log('\nALL SMOKE CHECKS PASSED.');
   } finally {

@@ -683,14 +683,14 @@ export function SettingsClient({ mcpEntryPath }: { mcpEntryPath: string }) {
           </button>
         </div>
         <p className="mt-1 text-xs text-zinc-400">
-          Add this local MCP server to Claude Desktop, Claude Code, Cursor, or Antigravity to expose all 7 Content Lab tools + pair with the 3 skills in <code className="text-indigo-300">skills/</code>.
+          Add this local MCP server to Claude Desktop, Claude Code, Cursor, or Antigravity to expose all 8 Content Lab tools + pair with the 4 skills in <code className="text-indigo-300">skills/</code>.
         </p>
 
         <pre className="mt-3 overflow-x-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-4 text-xs text-indigo-200">
           {mcpSnippet}
         </pre>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-3 text-xs">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
           <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
             <div className="font-semibold text-zinc-100">
               youtube-outlier-research
@@ -705,6 +705,14 @@ export function SettingsClient({ mcpEntryPath }: { mcpEntryPath: string }) {
             </div>
             <div className="mt-1 text-zinc-400">
               Title archetypes, thumbnail synergy & 30s retention hook scripts.
+            </div>
+          </div>
+          <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
+            <div className="font-semibold text-zinc-100">
+              youtube-demonetization-audit
+            </div>
+            <div className="mt-1 text-zinc-400">
+              9-signal YPP repetitive-content & AI-slop risk assessment + fixes.
             </div>
           </div>
           <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">

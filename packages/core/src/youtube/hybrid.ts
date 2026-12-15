@@ -5,6 +5,9 @@ import type {
   ChannelSummary,
   DataMode,
   DataSourceType,
+  DemonetizationAiReview,
+  DemonetizationAuditResult,
+  DemonetizationQuizInput,
   EnrichedVideo,
   KeywordResearchResult,
   NicheOutlierSearchFilters,
@@ -13,6 +16,11 @@ import type {
   VideoDetailResult,
   VideoRecord,
 } from '../types.js';
+import {
+  attachDemonetizationAiReview,
+  evaluateDemonetizationRisk,
+} from '../analytics/demonetization.js';
+import { analyzeThumbnailsVisualSimilarity } from '../analytics/thumbnail-similarity.js';
 import {
   aggregateChannelTitleInsights,
   computeChannelFormatBaseline,
@@ -26,7 +34,11 @@ import {
   resolveAiConfig,
   runAiCompletion,
 } from '../ai/providers.js';
-import { buildAiPromptForTask, parseStructuredAiResponse } from '../ai/prompts.js';
+import {
+  buildAiPromptForTask,
+  buildDemonetizationAiPrompt,
+  parseStructuredAiResponse,
+} from '../ai/prompts.js';
 import {
   getAiAnalysesForVideo,
   getCached,
@@ -852,6 +864,116 @@ export class HybridYouTubeClient {
     return allOutliers
       .sort((a, b) => b.outlier.outlierScore - a.outlier.outlierScore)
       .slice(0, 12);
+  }
+
+  async auditChannelDemonetization(
+    rawInput: string,
+    options: {
+      quiz?: DemonetizationQuizInput;
+      includeThumbnails?: boolean;
+      includeTranscripts?: boolean;
+      includeAiReview?: boolean;
+      forceRefresh?: boolean;
+      hl?: string;
+      gl?: string;
+    } = {},
+  ): Promise<DemonetizationAuditResult> {
+    const settings = await getStoredSettings();
+    const hl = options.hl || settings.defaultHl || 'en';
+    const gl = options.gl || settings.defaultGl || 'US';
+
+    if (options.includeAiReview && !isAiProviderConfigured(settings)) {
+      throw new Error(
+        `AI provider "${settings.aiProvider}" is not configured. Open Settings to add your API key or configure local Ollama before running Deep AI Review.`,
+      );
+    }
+
+    const breakdown = await this.getChannelBreakdown(rawInput, {
+      limit: 30,
+      includeShorts: false,
+      forceRefresh: options.forceRefresh,
+      hl,
+      gl,
+    });
+
+    const rawVideos = breakdown.videos.map((e) => e.video);
+    const longPool = rawVideos.filter((v) => !v.isShort);
+    const analysisPool = longPool.length >= 4 ? longPool : rawVideos;
+
+    const thumbnailAnalysis =
+      options.includeThumbnails !== false
+        ? await analyzeThumbnailsVisualSimilarity(analysisPool, 10)
+        : {
+            avgSimilarity: null,
+            maxPairSimilarity: null,
+            highSimilarityPairsCount: 0,
+            comparedCount: 0,
+            sampledCount: 0,
+          };
+
+    const transcriptTargets =
+      options.includeTranscripts !== false ? analysisPool.slice(0, 4) : [];
+
+    const transcripts = await mapWithConcurrency(
+      transcriptTargets,
+      2,
+      async (v) => {
+        const trCacheKey = `transcript:v1:${v.id}:${hl}`;
+        const cachedTr = await getCached<TranscriptResult>(trCacheKey);
+        if (cachedTr) {
+          return { videoId: v.id, transcript: cachedTr };
+        }
+        const tr = await fetchTranscriptInnertube(v.id, hl, gl);
+        if (tr.available) {
+          await setCached(trCacheKey, tr, TRANSCRIPT_CACHE_TTL_MS);
+        }
+        return { videoId: v.id, transcript: tr };
+      },
+    );
+
+    let audit = evaluateDemonetizationRisk({
+      channel: breakdown.channel,
+      videos: rawVideos,
+      thumbnailAnalysis,
+      transcripts,
+      quiz: options.quiz,
+    });
+
+    if (options.includeAiReview) {
+      const aiConfig = resolveAiConfig(settings);
+      const openers = transcripts
+        .filter((t) => t.transcript.available && t.transcript.fullText)
+        .map((t) => t.transcript.fullText.slice(0, 320));
+      const built = buildDemonetizationAiPrompt(
+        audit,
+        analysisPool.map((v) => v.title),
+        openers,
+      );
+      const completion = await runAiCompletion({
+        provider: aiConfig.provider,
+        model: aiConfig.model,
+        apiKey: aiConfig.apiKey,
+        baseUrl: aiConfig.baseUrl,
+        systemPrompt: built.systemPrompt,
+        userPrompt: built.userPrompt,
+      });
+      const parsed = parseStructuredAiResponse(completion.text);
+      if ('reviewerPerspective' in parsed) {
+        audit = attachDemonetizationAiReview(
+          audit,
+          parsed as unknown as DemonetizationAiReview,
+        );
+      } else {
+        audit = attachDemonetizationAiReview(audit, {
+          reviewerPerspective: completion.text.slice(0, 600),
+          topTriggers: [],
+          channelStrengths: [],
+          thirtyDayActionPlan: [],
+        });
+      }
+    }
+
+    return audit;
   }
 }
 
