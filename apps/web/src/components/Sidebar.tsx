@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import {
   BarChart3,
   Bookmark,
+  Coffee,
   Flame,
   Menu,
   Search,
@@ -123,6 +124,15 @@ export function Sidebar() {
             </span>
           </div>
         </div>
+        <a
+          href="https://ko-fi.com/harveyhuang0112"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200 transition hover:border-amber-400/40 hover:bg-amber-500/20 hover:text-amber-100"
+        >
+          <Coffee className="h-3.5 w-3.5 text-amber-400" />
+          <span>Buy me a coffee</span>
+        </a>
         <div className="px-2 text-[11px] text-zinc-500">
           Local SQLite + MCP Ready
         </div>

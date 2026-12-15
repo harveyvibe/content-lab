@@ -7,6 +7,11 @@
   <p>
     Discover breakout YouTube outliers, audit channel baselines, research blue-ocean keywords, run BYOK AI packaging & thumbnail vision audits, and connect Claude / Cursor / Antigravity via MCP & Creator Agent Skills.
   </p>
+  <p>
+    <a href="https://ko-fi.com/harveyhuang0112" target="_blank" rel="noopener noreferrer">
+      <img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Ko--fi-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support on Ko-fi" />
+    </a>
+  </p>
 </div>
 
 ---
@@ -149,6 +154,14 @@ npm run smoke      # Live integration check against YouTube + MCP stdio server
 
 - **Phase 1 (Current MVP)**: Monorepo (`@content-lab/core`, `@content-lab/mcp`, `@content-lab/web`), Hybrid Zero-Key YouTube Engine, Outlier & Velocity Scoring, Keyword Opportunity Explorer, BYOK AI Studio (including Vision & local Ollama), Swipe File & Watchlist A/B Snapshot Tracker, and 3 Creator Agent Skills.
 - **Phase 2**: [`@content-lab/extension`](packages/extension/README.md) — Chrome/Edge/Brave Manifest V3 extension overlaying Outlier Scores and 1-of-10 badges directly on YouTube feeds.
+
+---
+
+## Support Content Lab
+
+Content Lab is 100% free, open-source, and local-first. If it saves you money on YouTube research subscriptions or helps you find your next breakout video, consider buying me a coffee to support ongoing development:
+
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/harveyhuang0112)
 
 ---
 
