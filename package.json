@@ -1,0 +1,22 @@
+{
+  "name": "content-lab",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Open-source, local-first, BYOK YouTube Outlier Finder, Keyword Explorer, AI Packaging Studio, MCP Server & Creator Agent Skills.",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm --workspace @content-lab/web run dev",
+    "build": "npm --workspace @content-lab/core run build && npm --workspace @content-lab/mcp run build && npm --workspace @content-lab/web run build",
+    "test": "npm --workspace @content-lab/core run test",
+    "typecheck": "npm --workspace @content-lab/core run typecheck && npm --workspace @content-lab/mcp run typecheck && npm --workspace @content-lab/web run typecheck",
+    "mcp": "npm --workspace @content-lab/mcp run start",
+    "smoke": "npx tsx scripts/smoke-test.ts"
+  },
+  "engines": {
+    "node": ">=20.11.0"
+  }
+}
