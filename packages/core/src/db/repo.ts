@@ -1,4 +1,5 @@
-import { desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import crypto from 'node:crypto';
+import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type {
   AiAnalysisRecord,
   AiProviderId,
@@ -7,6 +8,10 @@ import type {
   ChannelSummary,
   DataMode,
   DataSourceType,
+  DemonetizationAuditResult,
+  DemonetizationVerdict,
+  PortfolioChannelRecord,
+  PublishedAuditReportRecord,
   SavedOutlierRecord,
   StoredSettings,
   UpdateSettingsInput,
@@ -19,6 +24,8 @@ import {
   aiAnalyses,
   cacheEntries,
   channels,
+  portfolioMonitors,
+  publishedAuditReports,
   savedOutliers,
   settings,
   videos,
@@ -812,4 +819,270 @@ export async function updateSettings(
   }
 
   return getPublicSettings();
+}
+
+function sanitizeReportSlugPart(raw: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/^@/, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  return cleaned || 'channel';
+}
+
+function mapPublishedReportRow(
+  row: typeof publishedAuditReports.$inferSelect,
+): PublishedAuditReportRecord | null {
+  try {
+    const audit = JSON.parse(row.payloadJson) as DemonetizationAuditResult;
+    return {
+      slug: row.slug,
+      workspaceId: row.workspaceId,
+      channelId: row.channelId,
+      channelTitle: row.channelTitle,
+      channelHandle: row.channelHandle,
+      overallRiskScore: row.overallRiskScore,
+      verdict: row.verdict as DemonetizationVerdict,
+      audit,
+      createdAt: row.createdAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function publishAuditReport(
+  audit: DemonetizationAuditResult,
+  workspaceId = 'default',
+): Promise<PublishedAuditReportRecord> {
+  const db = await ensureDbReady();
+  const base = sanitizeReportSlugPart(
+    audit.channel.handle || audit.channel.title || audit.channel.id,
+  );
+  const suffix = crypto.randomBytes(3).toString('hex');
+  const slug = `${base}-${suffix}`;
+  const createdAt = new Date().toISOString();
+
+  await db.insert(publishedAuditReports).values({
+    slug,
+    workspaceId,
+    channelId: audit.channel.id,
+    channelTitle: audit.channel.title,
+    channelHandle: audit.channel.handle,
+    overallRiskScore: audit.overallRiskScore,
+    verdict: audit.verdict,
+    payloadJson: JSON.stringify(audit),
+    createdAt,
+  });
+
+  return {
+    slug,
+    workspaceId,
+    channelId: audit.channel.id,
+    channelTitle: audit.channel.title,
+    channelHandle: audit.channel.handle,
+    overallRiskScore: audit.overallRiskScore,
+    verdict: audit.verdict,
+    audit,
+    createdAt,
+  };
+}
+
+export async function getPublishedAuditReport(
+  slug: string,
+): Promise<PublishedAuditReportRecord | null> {
+  const db = await ensureDbReady();
+  const rows = await db
+    .select()
+    .from(publishedAuditReports)
+    .where(eq(publishedAuditReports.slug, slug))
+    .limit(1);
+  return rows[0] ? mapPublishedReportRow(rows[0]) : null;
+}
+
+export async function listPublishedAuditReports(
+  workspaceId = 'default',
+  limit = 20,
+): Promise<PublishedAuditReportRecord[]> {
+  const db = await ensureDbReady();
+  const rows = await db
+    .select()
+    .from(publishedAuditReports)
+    .where(eq(publishedAuditReports.workspaceId, workspaceId))
+    .orderBy(desc(publishedAuditReports.createdAt))
+    .limit(limit);
+  return rows
+    .map(mapPublishedReportRow)
+    .filter((r): r is PublishedAuditReportRecord => r !== null);
+}
+
+function mapPortfolioRow(
+  row: typeof portfolioMonitors.$inferSelect,
+): PortfolioChannelRecord {
+  const riskDelta =
+    row.lastRiskScore !== null && row.previousRiskScore !== null
+      ? row.lastRiskScore - row.previousRiskScore
+      : null;
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    name: row.name,
+    channelId: row.channelId,
+    channelHandle: row.channelHandle,
+    channelTitle: row.channelTitle,
+    avatarUrl: row.avatarUrl,
+    lastRiskScore: row.lastRiskScore,
+    previousRiskScore: row.previousRiskScore,
+    riskDelta,
+    lastVerdict: (row.lastVerdict as DemonetizationVerdict | null) ?? null,
+    lastAuditedAt: row.lastAuditedAt,
+    createdAt: row.createdAt,
+  };
+}
+
+export async function upsertPortfolioChannel(input: {
+  workspaceId?: string;
+  name?: string;
+  channelId: string;
+  channelHandle?: string | null;
+  channelTitle: string;
+  avatarUrl?: string | null;
+}): Promise<PortfolioChannelRecord> {
+  const db = await ensureDbReady();
+  const workspaceId = input.workspaceId ?? 'default';
+  const now = new Date().toISOString();
+  const name = input.name?.trim() || 'Default Portfolio';
+
+  await db
+    .insert(portfolioMonitors)
+    .values({
+      workspaceId,
+      name,
+      channelId: input.channelId,
+      channelHandle: input.channelHandle ?? null,
+      channelTitle: input.channelTitle,
+      avatarUrl: input.avatarUrl ?? null,
+      createdAt: now,
+    })
+    .onConflictDoUpdate({
+      target: [portfolioMonitors.workspaceId, portfolioMonitors.channelId],
+      set: {
+        name,
+        channelHandle: input.channelHandle ?? null,
+        channelTitle: input.channelTitle,
+        avatarUrl: input.avatarUrl ?? null,
+      },
+    });
+
+  const rows = await db
+    .select()
+    .from(portfolioMonitors)
+    .where(
+      and(
+        eq(portfolioMonitors.workspaceId, workspaceId),
+        eq(portfolioMonitors.channelId, input.channelId),
+      ),
+    )
+    .limit(1);
+  return mapPortfolioRow(rows[0]!);
+}
+
+export async function recordPortfolioAuditSnapshot(input: {
+  workspaceId?: string;
+  channel: ChannelSummary;
+  overallRiskScore: number;
+  verdict: DemonetizationVerdict;
+  name?: string;
+}): Promise<PortfolioChannelRecord> {
+  const db = await ensureDbReady();
+  const workspaceId = input.workspaceId ?? 'default';
+  const existingRows = await db
+    .select()
+    .from(portfolioMonitors)
+    .where(
+      and(
+        eq(portfolioMonitors.workspaceId, workspaceId),
+        eq(portfolioMonitors.channelId, input.channel.id),
+      ),
+    )
+    .limit(1);
+
+  const existing = existingRows[0];
+  const now = new Date().toISOString();
+
+  if (!existing) {
+    await db.insert(portfolioMonitors).values({
+      workspaceId,
+      name: input.name?.trim() || 'Default Portfolio',
+      channelId: input.channel.id,
+      channelHandle: input.channel.handle,
+      channelTitle: input.channel.title,
+      avatarUrl: input.channel.avatarUrl,
+      lastRiskScore: input.overallRiskScore,
+      previousRiskScore: null,
+      lastVerdict: input.verdict,
+      lastAuditedAt: now,
+      createdAt: now,
+    });
+  } else {
+    await db
+      .update(portfolioMonitors)
+      .set({
+        channelHandle: input.channel.handle,
+        channelTitle: input.channel.title,
+        avatarUrl: input.channel.avatarUrl,
+        previousRiskScore: existing.lastRiskScore,
+        lastRiskScore: input.overallRiskScore,
+        lastVerdict: input.verdict,
+        lastAuditedAt: now,
+      })
+      .where(eq(portfolioMonitors.id, existing.id));
+  }
+
+  const updatedRows = await db
+    .select()
+    .from(portfolioMonitors)
+    .where(
+      and(
+        eq(portfolioMonitors.workspaceId, workspaceId),
+        eq(portfolioMonitors.channelId, input.channel.id),
+      ),
+    )
+    .limit(1);
+  return mapPortfolioRow(updatedRows[0]!);
+}
+
+export async function listPortfolioChannels(
+  workspaceId = 'default',
+): Promise<PortfolioChannelRecord[]> {
+  const db = await ensureDbReady();
+  const rows = await db
+    .select()
+    .from(portfolioMonitors)
+    .where(eq(portfolioMonitors.workspaceId, workspaceId))
+    .orderBy(desc(portfolioMonitors.id));
+  return rows.map(mapPortfolioRow);
+}
+
+export async function removePortfolioChannel(
+  channelId: string,
+  workspaceId = 'default',
+): Promise<boolean> {
+  const db = await ensureDbReady();
+  const existing = await db
+    .select({ id: portfolioMonitors.id })
+    .from(portfolioMonitors)
+    .where(
+      and(
+        eq(portfolioMonitors.workspaceId, workspaceId),
+        eq(portfolioMonitors.channelId, channelId),
+      ),
+    )
+    .limit(1);
+  if (existing.length === 0) return false;
+  await db
+    .delete(portfolioMonitors)
+    .where(eq(portfolioMonitors.id, existing[0]!.id));
+  return true;
 }

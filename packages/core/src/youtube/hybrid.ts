@@ -12,6 +12,9 @@ import type {
   KeywordResearchResult,
   NicheOutlierSearchFilters,
   NicheOutlierSearchResult,
+  PortfolioAuditBatchResult,
+  PrePublishCheckInput,
+  PrePublishFlightResult,
   TranscriptResult,
   VideoDetailResult,
   VideoRecord,
@@ -20,7 +23,15 @@ import {
   attachDemonetizationAiReview,
   evaluateDemonetizationRisk,
 } from '../analytics/demonetization.js';
-import { analyzeThumbnailsVisualSimilarity } from '../analytics/thumbnail-similarity.js';
+import { evaluatePrePublishFlightCheck } from '../analytics/pre-publish.js';
+import {
+  analyzeThumbnailsVisualSimilarity,
+  compareTargetThumbnailAgainstPool,
+  decodeThumbnailBase64ToVector,
+  fetchSingleThumbnailVector,
+  fetchThumbnailSampleVectors,
+  type ThumbnailSampleVector,
+} from '../analytics/thumbnail-similarity.js';
 import {
   aggregateChannelTitleInsights,
   computeChannelFormatBaseline,
@@ -52,6 +63,7 @@ import {
   isAiProviderConfigured,
   isChannelInWatchlist,
   listWatchlistChannels,
+  recordPortfolioAuditSnapshot,
   saveAiAnalysis,
   setCached,
   touchWatchlistChannel,
@@ -974,6 +986,144 @@ export class HybridYouTubeClient {
     }
 
     return audit;
+  }
+
+  async runPrePublishCheck(
+    input: PrePublishCheckInput,
+  ): Promise<PrePublishFlightResult> {
+    const settings = await getStoredSettings();
+    const hl = settings.defaultHl || 'en';
+    const gl = settings.defaultGl || 'US';
+
+    const breakdown = await this.getChannelBreakdown(input.channel, {
+      limit: 25,
+      includeShorts: false,
+      hl,
+      gl,
+    });
+
+    const rawVideos = breakdown.videos.map((e) => e.video);
+    const longPool = rawVideos.filter((v) => !v.isShort);
+    const pool = (longPool.length >= 4 ? longPool : rawVideos).slice(0, 12);
+
+    let thumbnailComparison: {
+      avgSimilarity: number | null;
+      maxSimilarity: number | null;
+      closestVideoId: string | null;
+    } | null = null;
+
+    let draftThumbVector: ThumbnailSampleVector | null = null;
+    if (input.thumbnailBase64) {
+      draftThumbVector = decodeThumbnailBase64ToVector(
+        'draft',
+        input.thumbnailBase64,
+      );
+    } else if (input.thumbnailUrl) {
+      draftThumbVector = await fetchSingleThumbnailVector(
+        'draft',
+        input.thumbnailUrl,
+      );
+    }
+
+    if (draftThumbVector) {
+      const sampleVectors = await fetchThumbnailSampleVectors(pool, 10);
+      thumbnailComparison = compareTargetThumbnailAgainstPool(
+        draftThumbVector,
+        sampleVectors,
+      );
+    }
+
+    const recentTranscripts =
+      input.script && input.script.trim().length >= 30
+        ? await mapWithConcurrency(pool.slice(0, 3), 2, async (v) => {
+            const trCacheKey = `transcript:v1:${v.id}:${hl}`;
+            const cachedTr = await getCached<TranscriptResult>(trCacheKey);
+            if (cachedTr) return { videoId: v.id, transcript: cachedTr };
+            const tr = await fetchTranscriptInnertube(v.id, hl, gl);
+            if (tr.available) {
+              await setCached(trCacheKey, tr, TRANSCRIPT_CACHE_TTL_MS);
+            }
+            return { videoId: v.id, transcript: tr };
+          })
+        : [];
+
+    return evaluatePrePublishFlightCheck({
+      channel: breakdown.channel,
+      recentVideos: rawVideos,
+      recentTranscripts,
+      draftTitle: input.title,
+      draftScript: input.script,
+      draftDurationSeconds: input.durationSeconds,
+      thumbnailComparison,
+    });
+  }
+
+  async auditChannelPortfolio(
+    channels: string[],
+    options: {
+      workspaceId?: string;
+      includeThumbnails?: boolean;
+      includeTranscripts?: boolean;
+      forceRefresh?: boolean;
+      persistToPortfolio?: boolean;
+    } = {},
+  ): Promise<PortfolioAuditBatchResult> {
+    const cleaned = Array.from(
+      new Set(channels.map((c) => c.trim()).filter(Boolean)),
+    ).slice(0, 25);
+
+    const items = await mapWithConcurrency(cleaned, 2, async (chInput) => {
+      try {
+        const audit = await this.auditChannelDemonetization(chInput, {
+          includeThumbnails: options.includeThumbnails,
+          includeTranscripts: options.includeTranscripts,
+          forceRefresh: options.forceRefresh,
+        });
+        let record;
+        if (options.persistToPortfolio !== false) {
+          record = await recordPortfolioAuditSnapshot({
+            workspaceId: options.workspaceId,
+            channel: audit.channel,
+            overallRiskScore: audit.overallRiskScore,
+            verdict: audit.verdict,
+          });
+        }
+        return { channel: chInput, audit, record };
+      } catch (err) {
+        return {
+          channel: chInput,
+          error: err instanceof Error ? err.message : 'Channel audit failed',
+        };
+      }
+    });
+
+    items.sort((a, b) => {
+      const sa = a.audit?.overallRiskScore ?? -1;
+      const sb = b.audit?.overallRiskScore ?? -1;
+      return sb - sa;
+    });
+
+    const succeeded = items.filter((i) => i.audit);
+    const avgRiskScore =
+      succeeded.length > 0
+        ? Math.round(
+            succeeded.reduce((sum, i) => sum + (i.audit?.overallRiskScore ?? 0), 0) /
+              succeeded.length,
+          )
+        : 0;
+    const highRiskChannelsCount = succeeded.filter(
+      (i) =>
+        i.audit?.verdict === 'high_risk' || i.audit?.verdict === 'critical_risk',
+    ).length;
+
+    return {
+      auditedCount: succeeded.length,
+      failedCount: items.length - succeeded.length,
+      avgRiskScore,
+      highRiskChannelsCount,
+      items,
+      auditedAt: new Date().toISOString(),
+    };
   }
 }
 

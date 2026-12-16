@@ -16,6 +16,7 @@ export {
   getCacheStats,
   getChannelById,
   getPublicSettings,
+  getPublishedAuditReport,
   getSavedOutlier,
   getSavedVideoIds,
   getStoredSettings,
@@ -24,11 +25,16 @@ export {
   getVideoSnapshots,
   isAiProviderConfigured,
   isChannelInWatchlist,
+  listPortfolioChannels,
+  listPublishedAuditReports,
   listRecentPackagingChanges,
   listSavedOutliers,
   listWatchlistChannels,
   maskSecret,
+  publishAuditReport,
   purgeExpiredCache,
+  recordPortfolioAuditSnapshot,
+  removePortfolioChannel,
   removeSavedOutlier,
   removeWatchlistChannel,
   saveAiAnalysis,
@@ -38,6 +44,7 @@ export {
   updateSavedOutlier,
   updateSettings,
   upsertChannel,
+  upsertPortfolioChannel,
   upsertVideosAndSnapshots,
 } from './db/repo.js';
 
@@ -60,13 +67,21 @@ export {
   evaluateDemonetizationRisk,
 } from './analytics/demonetization.js';
 
+export { evaluatePrePublishFlightCheck } from './analytics/pre-publish.js';
+
 export {
   analyzeThumbnailsVisualSimilarity,
+  compareTargetThumbnailAgainstPool,
   computeColorHistogramFromRgba,
+  computeCombinedThumbnailSimilarity,
   computeCosineSimilarity,
   computeDHashFromRgba,
   computeDHashSimilarity,
   computePairwiseThumbnailSimilarity,
+  decodeJpegBufferToVector,
+  decodeThumbnailBase64ToVector,
+  fetchSingleThumbnailVector,
+  fetchThumbnailSampleVectors,
 } from './analytics/thumbnail-similarity.js';
 
 export {

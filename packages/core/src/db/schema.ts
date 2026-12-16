@@ -1,4 +1,11 @@
-import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import {
+  index,
+  integer,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 
 export const channels = sqliteTable('channels', {
   id: text('id').primaryKey(),
@@ -103,3 +110,43 @@ export const settings = sqliteTable('settings', {
   value: text('value').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
+
+export const publishedAuditReports = sqliteTable(
+  'published_audit_reports',
+  {
+    slug: text('slug').primaryKey(),
+    workspaceId: text('workspace_id').notNull().default('default'),
+    channelId: text('channel_id').notNull(),
+    channelTitle: text('channel_title').notNull(),
+    channelHandle: text('channel_handle'),
+    overallRiskScore: integer('overall_risk_score').notNull(),
+    verdict: text('verdict').notNull(),
+    payloadJson: text('payload_json').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('idx_published_reports_channel').on(table.channelId)],
+);
+
+export const portfolioMonitors = sqliteTable(
+  'portfolio_monitors',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    workspaceId: text('workspace_id').notNull().default('default'),
+    name: text('name').notNull(),
+    channelId: text('channel_id').notNull(),
+    channelHandle: text('channel_handle'),
+    channelTitle: text('channel_title').notNull(),
+    avatarUrl: text('avatar_url'),
+    lastRiskScore: integer('last_risk_score'),
+    previousRiskScore: integer('previous_risk_score'),
+    lastVerdict: text('last_verdict'),
+    lastAuditedAt: text('last_audited_at'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_portfolio_workspace_channel').on(
+      table.workspaceId,
+      table.channelId,
+    ),
+  ],
+);

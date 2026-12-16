@@ -176,6 +176,33 @@ const INIT_STATEMENTS: string[] = [
     value TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );`,
+  `CREATE TABLE IF NOT EXISTS published_audit_reports (
+    slug TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'default',
+    channel_id TEXT NOT NULL,
+    channel_title TEXT NOT NULL,
+    channel_handle TEXT,
+    overall_risk_score INTEGER NOT NULL,
+    verdict TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );`,
+  'CREATE INDEX IF NOT EXISTS idx_published_reports_channel ON published_audit_reports(channel_id);',
+  `CREATE TABLE IF NOT EXISTS portfolio_monitors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id TEXT NOT NULL DEFAULT 'default',
+    name TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    channel_handle TEXT,
+    channel_title TEXT NOT NULL,
+    avatar_url TEXT,
+    last_risk_score INTEGER,
+    previous_risk_score INTEGER,
+    last_verdict TEXT,
+    last_audited_at TEXT,
+    created_at TEXT NOT NULL
+  );`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_portfolio_workspace_channel ON portfolio_monitors(workspace_id, channel_id);',
 ];
 
 export async function ensureDbReady(): Promise<ContentLabDb> {

@@ -486,3 +486,100 @@ export interface DemonetizationAuditResult {
   auditedAt: string;
 }
 
+export type PrePublishCheckId =
+  | 'thumbnail_similarity'
+  | 'title_repetition'
+  | 'script_originality'
+  | 'duration_monotony'
+  | 'upload_cadence';
+
+export type PrePublishVerdict =
+  | 'clear_for_takeoff'
+  | 'caution_revise'
+  | 'hold_high_risk';
+
+export interface PrePublishCheckInput {
+  channel: string;
+  title: string;
+  script?: string;
+  durationSeconds?: number;
+  thumbnailUrl?: string;
+  thumbnailBase64?: string;
+}
+
+export interface PrePublishCheckItem {
+  id: PrePublishCheckId;
+  name: string;
+  status: RiskLevel;
+  riskScore: number;
+  weight: number;
+  metricValue: string;
+  evidence: string;
+  recommendation: string;
+}
+
+export interface PrePublishFlightResult {
+  channel: ChannelSummary;
+  draftTitle: string;
+  flightScore: number;
+  riskScore: number;
+  verdict: PrePublishVerdict;
+  closestThumbnailMatch: {
+    videoId: string;
+    title: string;
+    thumbnailUrl: string;
+    similarity: number;
+  } | null;
+  closestTitleMatch: {
+    videoId: string;
+    title: string;
+    similarity: number;
+  } | null;
+  checks: PrePublishCheckItem[];
+  actionChecklist: string[];
+  comparedVideosCount: number;
+  checkedAt: string;
+}
+
+export interface PublishedAuditReportRecord {
+  slug: string;
+  workspaceId: string;
+  channelId: string;
+  channelTitle: string;
+  channelHandle: string | null;
+  overallRiskScore: number;
+  verdict: DemonetizationVerdict;
+  audit: DemonetizationAuditResult;
+  createdAt: string;
+}
+
+export interface PortfolioChannelRecord {
+  id: number;
+  workspaceId: string;
+  name: string;
+  channelId: string;
+  channelHandle: string | null;
+  channelTitle: string;
+  avatarUrl: string | null;
+  lastRiskScore: number | null;
+  previousRiskScore: number | null;
+  riskDelta: number | null;
+  lastVerdict: DemonetizationVerdict | null;
+  lastAuditedAt: string | null;
+  createdAt: string;
+}
+
+export interface PortfolioAuditBatchResult {
+  auditedCount: number;
+  failedCount: number;
+  avgRiskScore: number;
+  highRiskChannelsCount: number;
+  items: Array<{
+    channel: string;
+    record?: PortfolioChannelRecord;
+    audit?: DemonetizationAuditResult;
+    error?: string;
+  }>;
+  auditedAt: string;
+}
+

@@ -69,7 +69,7 @@ const TITLE_STOPWORDS = new Set([
   'các',
 ]);
 
-const BOILERPLATE_OPENERS = [
+export const DEMONETIZATION_BOILERPLATE_OPENERS = [
   "in today's video",
   'without further ado',
   'welcome back to',
@@ -81,7 +81,7 @@ const BOILERPLATE_OPENERS = [
   "let's dive right in",
 ];
 
-const OPINION_MARKERS = [
+export const DEMONETIZATION_OPINION_MARKERS = [
   'i think',
   'in my opinion',
   'honestly',
@@ -102,7 +102,7 @@ const OPINION_MARKERS = [
   'cá nhân mình',
 ];
 
-const AI_CLICHES = [
+export const DEMONETIZATION_AI_CLICHES = [
   'delve into',
   'ever-evolving',
   'tapestry',
@@ -118,25 +118,25 @@ const AI_CLICHES = [
   'unlock the secrets',
 ];
 
-function clampScore(n: number): number {
+export function clampRiskScore(n: number): number {
   return Math.round(Math.max(0, Math.min(100, n)));
 }
 
-function statusFromScore(riskScore: number): RiskLevel {
+export function riskStatusFromScore(riskScore: number): RiskLevel {
   if (riskScore >= 65) return 'high_risk';
   if (riskScore >= 35) return 'warning';
   return 'safe';
 }
 
-function tokenizeTitle(title: string): string[] {
-  return title
+export function tokenizeContentWords(text: string): string[] {
+  return text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .split(/\s+/)
     .filter((w) => w.length >= 2 && !TITLE_STOPWORDS.has(w));
 }
 
-function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
+export function computeJaccardSimilarity(a: Set<string>, b: Set<string>): number {
   if (a.size === 0 || b.size === 0) return 0;
   let intersection = 0;
   for (const item of a) {
@@ -145,6 +145,14 @@ function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
   const union = a.size + b.size - intersection;
   return union > 0 ? intersection / union : 0;
 }
+
+const BOILERPLATE_OPENERS = DEMONETIZATION_BOILERPLATE_OPENERS;
+const OPINION_MARKERS = DEMONETIZATION_OPINION_MARKERS;
+const AI_CLICHES = DEMONETIZATION_AI_CLICHES;
+const clampScore = clampRiskScore;
+const statusFromScore = riskStatusFromScore;
+const tokenizeTitle = tokenizeContentWords;
+const jaccardSimilarity = computeJaccardSimilarity;
 
 function classifyTitleArchetype(title: string): string {
   const t = title.toLowerCase();

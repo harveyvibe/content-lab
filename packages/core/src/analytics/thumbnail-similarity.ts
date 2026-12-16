@@ -115,6 +115,15 @@ export function computeCosineSimilarity(a: number[], b: number[]): number {
   return Math.max(0, Math.min(1, dot));
 }
 
+export function computeCombinedThumbnailSimilarity(
+  a: ThumbnailSampleVector,
+  b: ThumbnailSampleVector,
+): number {
+  const dhashSim = computeDHashSimilarity(a.dhash, b.dhash);
+  const histSim = computeCosineSimilarity(a.histogram, b.histogram);
+  return 0.45 * dhashSim + 0.55 * histSim;
+}
+
 export function computePairwiseThumbnailSimilarity(
   samples: ThumbnailSampleVector[],
 ): ThumbnailSimilaritySummary {
@@ -137,9 +146,7 @@ export function computePairwiseThumbnailSimilarity(
     for (let j = i + 1; j < samples.length; j += 1) {
       const sA = samples[i]!;
       const sB = samples[j]!;
-      const dhashSim = computeDHashSimilarity(sA.dhash, sB.dhash);
-      const histSim = computeCosineSimilarity(sA.histogram, sB.histogram);
-      const combined = 0.45 * dhashSim + 0.55 * histSim;
+      const combined = computeCombinedThumbnailSimilarity(sA, sB);
 
       sum += combined;
       if (combined > maxSim) maxSim = combined;
@@ -158,6 +165,66 @@ export function computePairwiseThumbnailSimilarity(
   };
 }
 
+export function decodeJpegBufferToVector(
+  videoId: string,
+  buf: Buffer,
+): ThumbnailSampleVector | null {
+  if (buf.byteLength < 500) return null;
+  try {
+    const decoded = jpeg.decode(buf, {
+      useTArray: true,
+      maxMemoryUsageInMB: 64,
+    });
+    if (!decoded || decoded.width <= 0 || decoded.height <= 0) return null;
+
+    return {
+      videoId,
+      dhash: computeDHashFromRgba(decoded.data, decoded.width, decoded.height),
+      histogram: computeColorHistogramFromRgba(
+        decoded.data,
+        decoded.width,
+        decoded.height,
+      ),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function decodeThumbnailBase64ToVector(
+  videoId: string,
+  base64OrDataUrl: string,
+): ThumbnailSampleVector | null {
+  const trimmed = base64OrDataUrl.trim();
+  if (!trimmed) return null;
+  const payload = trimmed.includes(',') ? trimmed.split(',').pop() || '' : trimmed;
+  if (!payload) return null;
+  try {
+    return decodeJpegBufferToVector(videoId, Buffer.from(payload, 'base64'));
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchSingleThumbnailVector(
+  videoId: string,
+  thumbnailUrl: string,
+): Promise<ThumbnailSampleVector | null> {
+  const candidates = [thumbnailUrl].filter(Boolean);
+  for (const url of candidates) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      if (!res.ok) continue;
+      const buf = Buffer.from(await res.arrayBuffer());
+      const vec = decodeJpegBufferToVector(videoId, buf);
+      if (vec) return vec;
+    } catch {
+      // Skip unreadable frame gracefully
+    }
+  }
+  return null;
+}
+
 async function fetchAndDecodeThumbnail(
   videoId: string,
   fallbackUrl: string,
@@ -168,53 +235,19 @@ async function fetchAndDecodeThumbnail(
   ].filter(Boolean);
 
   for (const url of candidates) {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-      if (!res.ok) continue;
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.byteLength < 500) continue;
-
-      const decoded = jpeg.decode(buf, {
-        useTArray: true,
-        maxMemoryUsageInMB: 64,
-      });
-      if (!decoded || decoded.width <= 0 || decoded.height <= 0) continue;
-
-      return {
-        videoId,
-        dhash: computeDHashFromRgba(
-          decoded.data,
-          decoded.width,
-          decoded.height,
-        ),
-        histogram: computeColorHistogramFromRgba(
-          decoded.data,
-          decoded.width,
-          decoded.height,
-        ),
-      };
-    } catch {
-      // Skip unreadable or non-JPEG frames gracefully
-    }
+    const vec = await fetchSingleThumbnailVector(videoId, url);
+    if (vec) return vec;
   }
 
   return null;
 }
 
-export async function analyzeThumbnailsVisualSimilarity(
+export async function fetchThumbnailSampleVectors(
   videos: Array<{ id: string; thumbnailUrl: string }>,
   maxSamples = 10,
-): Promise<ThumbnailSimilaritySummary> {
+): Promise<ThumbnailSampleVector[]> {
   const targets = videos.slice(0, maxSamples);
-  if (targets.length === 0) {
-    return {
-      avgSimilarity: null,
-      maxPairSimilarity: null,
-      highSimilarityPairsCount: 0,
-      comparedCount: 0,
-      sampledCount: 0,
-    };
-  }
+  if (targets.length === 0) return [];
 
   const samples: ThumbnailSampleVector[] = [];
   let cursor = 0;
@@ -233,5 +266,46 @@ export async function analyzeThumbnailsVisualSimilarity(
     Array.from({ length: Math.min(4, targets.length) }, () => worker()),
   );
 
+  return samples;
+}
+
+export function compareTargetThumbnailAgainstPool(
+  target: ThumbnailSampleVector,
+  pool: ThumbnailSampleVector[],
+): {
+  avgSimilarity: number | null;
+  maxSimilarity: number | null;
+  closestVideoId: string | null;
+} {
+  if (pool.length === 0) {
+    return { avgSimilarity: null, maxSimilarity: null, closestVideoId: null };
+  }
+
+  let sum = 0;
+  let maxSim = -1;
+  let closestId: string | null = null;
+
+  for (const candidate of pool) {
+    const sim = computeCombinedThumbnailSimilarity(target, candidate);
+    sum += sim;
+    if (sim > maxSim) {
+      maxSim = sim;
+      closestId = candidate.videoId;
+    }
+  }
+
+  const round3 = (n: number) => Math.round(n * 1000) / 1000;
+  return {
+    avgSimilarity: round3(sum / pool.length),
+    maxSimilarity: maxSim >= 0 ? round3(maxSim) : null,
+    closestVideoId: closestId,
+  };
+}
+
+export async function analyzeThumbnailsVisualSimilarity(
+  videos: Array<{ id: string; thumbnailUrl: string }>,
+  maxSamples = 10,
+): Promise<ThumbnailSimilaritySummary> {
+  const samples = await fetchThumbnailSampleVectors(videos, maxSamples);
   return computePairwiseThumbnailSimilarity(samples);
 }
