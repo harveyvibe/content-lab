@@ -1,5 +1,6 @@
 import type {
   AiAnalysisRecord,
+  AiProviderId,
   AiTaskType,
   ChannelBreakdownResult,
   ChannelSummary,
@@ -50,6 +51,7 @@ import {
 } from '../analytics/outlier.js';
 import { scoreVideoPackagingSeo } from '../analytics/seo.js';
 import {
+  DEFAULT_MODELS_BY_PROVIDER,
   fetchThumbnailAsBase64,
   resolveAiConfig,
   runAiCompletion,
@@ -739,11 +741,44 @@ export class HybridYouTubeClient {
     task: AiTaskType;
     userNiche?: string;
     forceRefresh?: boolean;
+    providerOverride?: AiProviderId;
+    apiKeyOverride?: string;
   }): Promise<AiAnalysisRecord> {
-    const settings = await getStoredSettings();
+    const rawSettings = await getStoredSettings();
+    const settings =
+      input.providerOverride && input.apiKeyOverride
+        ? {
+            ...rawSettings,
+            aiProvider: input.providerOverride,
+            aiModel:
+              rawSettings.aiProvider === input.providerOverride
+                ? rawSettings.aiModel
+                : DEFAULT_MODELS_BY_PROVIDER[input.providerOverride],
+            openaiApiKey:
+              input.providerOverride === 'openai'
+                ? input.apiKeyOverride
+                : rawSettings.openaiApiKey,
+            anthropicApiKey:
+              input.providerOverride === 'anthropic'
+                ? input.apiKeyOverride
+                : rawSettings.anthropicApiKey,
+            geminiApiKey:
+              input.providerOverride === 'gemini'
+                ? input.apiKeyOverride
+                : rawSettings.geminiApiKey,
+            openrouterApiKey:
+              input.providerOverride === 'openrouter'
+                ? input.apiKeyOverride
+                : rawSettings.openrouterApiKey,
+            customApiKey:
+              input.providerOverride === 'custom'
+                ? input.apiKeyOverride
+                : rawSettings.customApiKey,
+          }
+        : rawSettings;
     if (!isAiProviderConfigured(settings)) {
       throw new Error(
-        `AI provider "${settings.aiProvider}" is not configured. Open Settings to add your API key or configure local Ollama.`,
+        `AI provider "${settings.aiProvider}" is not configured. Open Settings or Console BYOK Vault to add your API key or configure local Ollama.`,
       );
     }
 

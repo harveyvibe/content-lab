@@ -135,6 +135,68 @@ export {
 export { HybridYouTubeClient, hybridYouTube } from './youtube/hybrid.js';
 
 export {
+  createProxyPoolFromEnv,
+  defaultProxyPool,
+  maskProxyUrl,
+  ProxyPool,
+} from './youtube/proxy.js';
+
+export {
+  decryptVaultSecret,
+  encryptVaultSecret,
+  generateGatewayApiKey,
+  hashApiKey,
+  resolveVaultMasterKey,
+  verifyHmacSha256Signature,
+} from './gateway/crypto.js';
+
+export {
+  getCatalogTool,
+  listCatalogTools,
+  TOOL_CATALOG,
+  toPublicCatalogEntry,
+  type CatalogToolEntry,
+} from './gateway/catalog.js';
+
+export {
+  authenticateGatewayApiKey,
+  chargeWorkspaceToolCall,
+  createGatewayApiKey,
+  creditWorkspace,
+  DEFAULT_DAILY_SPEND_CAP_MICROS,
+  DEFAULT_STARTER_BALANCE_MICROS,
+  DEFAULT_WORKSPACE_ID,
+  deleteByokVaultSecret,
+  ensureDefaultWorkspace,
+  ensureWorkspace,
+  findMatchingVaultByok,
+  getAllToolsTelemetry,
+  getDecryptedByokSecret,
+  getTodaySpendMicros,
+  getWorkspace,
+  listByokVaultSecrets,
+  listCreditLedger,
+  listGatewayApiKeys,
+  listToolCallLogs,
+  recordToolCallLog,
+  revokeGatewayApiKey,
+  updateWorkspaceSpendCap,
+  upsertByokVaultSecret,
+} from './gateway/billing.js';
+
+export {
+  executeGatewayTool,
+  type ExecuteGatewayToolRequest,
+} from './gateway/executor.js';
+
+export {
+  processBillingWebhook,
+  type BillingWebhookResult,
+} from './gateway/webhooks.js';
+
+export { renderLlmsTxt, renderSkillMd } from './gateway/llms.js';
+
+export {
   DEFAULT_MODELS_BY_PROVIDER,
   fetchThumbnailAsBase64,
   resolveAiConfig,

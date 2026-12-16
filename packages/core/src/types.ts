@@ -670,3 +670,155 @@ export interface SponsorIntelResult {
   sourceNotes: string[];
 }
 
+export type ToolCategory =
+  | 'ypp_shield'
+  | 'youtube_intel'
+  | 'ai_studio'
+  | 'workspace';
+
+export type GatewayBillingMode =
+  | 'free'
+  | 'local_free'
+  | 'byok_free'
+  | 'credit_charged'
+  | 'miss_free'
+  | 'denied';
+
+export type GatewayTransport = 'rest' | 'mcp_http' | 'mcp_stdio' | 'cli' | 'web';
+
+export type ByokVaultProvider =
+  | 'youtube'
+  | 'openai'
+  | 'anthropic'
+  | 'gemini'
+  | 'openrouter'
+  | 'custom';
+
+export interface ToolParameterDoc {
+  name: string;
+  type: string;
+  required: boolean;
+  description: string;
+  defaultValue?: unknown;
+}
+
+export interface ToolTelemetrySummary {
+  totalCalls: number;
+  successCalls: number;
+  missCalls: number;
+  errorCalls: number;
+  successRatePct: number;
+  avgLatencyMs: number;
+}
+
+export interface ToolCatalogPublicEntry {
+  id: string;
+  mcpName: string;
+  name: string;
+  category: ToolCategory;
+  description: string;
+  priceUsdMicros: number;
+  priceDisplay: string;
+  byokFree: boolean;
+  byokProviders: ByokVaultProvider[];
+  cacheable: boolean;
+  cacheTtlSec: number;
+  parameters: ToolParameterDoc[];
+  sampleInput: Record<string, unknown>;
+  sampleOutput: Record<string, unknown>;
+  telemetry: ToolTelemetrySummary;
+}
+
+export interface GatewayWorkspaceRecord {
+  id: string;
+  name: string;
+  plan: string;
+  balanceMicros: number;
+  dailySpendCapMicros: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GatewayApiKeyRecord {
+  id: string;
+  workspaceId: string;
+  name: string;
+  keyPrefix: string;
+  scopes: string[];
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface ByokVaultEntryRecord {
+  id: number;
+  workspaceId: string;
+  provider: ByokVaultProvider;
+  maskedPreview: string;
+  updatedAt: string;
+}
+
+export interface CreditLedgerRecord {
+  id: number;
+  workspaceId: string;
+  entryType: 'starter_grant' | 'topup' | 'tool_charge' | 'refund' | 'adjustment';
+  amountMicros: number;
+  balanceAfterMicros: number;
+  toolId: string | null;
+  referenceId: string | null;
+  description: string;
+  createdAt: string;
+}
+
+export interface GatewayCallLogRecord {
+  id: number;
+  workspaceId: string;
+  apiKeyId: string | null;
+  toolId: string;
+  transport: GatewayTransport;
+  status: 'ok' | 'miss' | 'error' | 'denied';
+  billingMode: GatewayBillingMode;
+  costMicros: number;
+  latencyMs: number;
+  cacheHit: boolean;
+  errorMessage: string | null;
+  createdAt: string;
+}
+
+export interface GatewayExecutionMeta {
+  toolId: string;
+  mcpName: string;
+  workspaceId: string;
+  billingMode: GatewayBillingMode;
+  costMicros: number;
+  costUsdDisplay: string;
+  balanceMicros: number;
+  balanceUsdDisplay: string;
+  todaySpendMicros: number;
+  dailySpendCapMicros: number;
+  latencyMs: number;
+  cacheHit: boolean;
+}
+
+export interface GatewayExecutionResult<T = unknown> {
+  ok: boolean;
+  status: number;
+  code?: string;
+  error?: string;
+  data?: T;
+  meta?: GatewayExecutionMeta;
+}
+
+export interface ProxyPoolStats {
+  enabled: boolean;
+  totalProxies: number;
+  healthyProxies: number;
+  proxies: Array<{
+    maskedUrl: string;
+    healthy: boolean;
+    successCount: number;
+    failCount: number;
+    cooldownUntil: string | null;
+  }>;
+}
+
