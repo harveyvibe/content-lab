@@ -135,3 +135,17 @@ const TIER_MAP: Record<OutlierTier, OutlierTierMeta> = {
 export function getOutlierTierMeta(tier: OutlierTier): OutlierTierMeta {
   return TIER_MAP[tier];
 }
+
+export function formatMicroUsd(micros: number): string {
+  if (!Number.isFinite(micros)) return '$0.00';
+  const sign = micros < 0 ? '-' : '';
+  const absDollars = Math.abs(micros) / 1_000_000;
+  if (absDollars === 0) return '$0.00';
+  if (absDollars < 0.01) {
+    return `${sign}$${absDollars.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')}`;
+  }
+  if (absDollars < 1) {
+    return `${sign}$${absDollars.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}`;
+  }
+  return `${sign}$${absDollars.toFixed(2)}`;
+}

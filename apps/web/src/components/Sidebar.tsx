@@ -7,7 +7,9 @@ import {
   BarChart3,
   Bookmark,
   Coffee,
+  Cpu,
   Flame,
+  KeyRound,
   Menu,
   Search,
   Settings,
@@ -27,9 +29,11 @@ interface HealthStatus {
 const NAV_ITEMS = [
   { href: '/', label: 'Outlier Finder', icon: Flame },
   { href: '/channel', label: 'Channel Breakdown', icon: BarChart3 },
-  { href: '/demonetization', label: 'Demonetization Audit', icon: ShieldAlert },
+  { href: '/demonetization', label: 'YPP Shield Pro', icon: ShieldAlert },
   { href: '/keywords', label: 'Keyword Explorer', icon: Search },
   { href: '/library', label: 'Swipe File & Watchlist', icon: Bookmark },
+  { href: '/catalog', label: 'Tool Catalog & API', icon: Cpu },
+  { href: '/console', label: 'API Keys & Credits', icon: KeyRound },
   { href: '/settings', label: 'BYOK Settings & MCP', icon: Settings },
 ];
 

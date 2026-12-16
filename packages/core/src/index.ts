@@ -16,6 +16,7 @@ export {
   getCacheStats,
   getChannelById,
   getPublicSettings,
+  getPublishedAuditReport,
   getSavedOutlier,
   getSavedVideoIds,
   getStoredSettings,
@@ -24,11 +25,16 @@ export {
   getVideoSnapshots,
   isAiProviderConfigured,
   isChannelInWatchlist,
+  listPortfolioChannels,
+  listPublishedAuditReports,
   listRecentPackagingChanges,
   listSavedOutliers,
   listWatchlistChannels,
   maskSecret,
+  publishAuditReport,
   purgeExpiredCache,
+  recordPortfolioAuditSnapshot,
+  removePortfolioChannel,
   removeSavedOutlier,
   removeWatchlistChannel,
   saveAiAnalysis,
@@ -38,6 +44,7 @@ export {
   updateSavedOutlier,
   updateSettings,
   upsertChannel,
+  upsertPortfolioChannel,
   upsertVideosAndSnapshots,
 } from './db/repo.js';
 
@@ -60,13 +67,33 @@ export {
   evaluateDemonetizationRisk,
 } from './analytics/demonetization.js';
 
+export { evaluatePrePublishFlightCheck } from './analytics/pre-publish.js';
+
+export {
+  analyzeHeatmapRetention,
+  extractHeatmapMarkersFromVideoInfo,
+} from './analytics/heatmap.js';
+
+export { mineCommentInsights } from './analytics/comments.js';
+
+export {
+  analyzeSponsorIntelligence,
+  fetchSponsorBlockSegments,
+} from './analytics/sponsors.js';
+
 export {
   analyzeThumbnailsVisualSimilarity,
+  compareTargetThumbnailAgainstPool,
   computeColorHistogramFromRgba,
+  computeCombinedThumbnailSimilarity,
   computeCosineSimilarity,
   computeDHashFromRgba,
   computeDHashSimilarity,
   computePairwiseThumbnailSimilarity,
+  decodeJpegBufferToVector,
+  decodeThumbnailBase64ToVector,
+  fetchSingleThumbnailVector,
+  fetchThumbnailSampleVectors,
 } from './analytics/thumbnail-similarity.js';
 
 export {
@@ -84,7 +111,9 @@ export { fetchChannelRssFeed } from './youtube/rss.js';
 export {
   fetchChannelAndVideosInnertube,
   fetchTranscriptInnertube,
+  fetchVideoCommentsInnertube,
   fetchVideoDetailInnertube,
+  fetchVideoHeatmapInnertube,
   resolveChannelIdInnertube,
   searchVideosInnertube,
 } from './youtube/innertube.js';
@@ -104,6 +133,68 @@ export {
 } from './youtube/suggest.js';
 
 export { HybridYouTubeClient, hybridYouTube } from './youtube/hybrid.js';
+
+export {
+  createProxyPoolFromEnv,
+  defaultProxyPool,
+  maskProxyUrl,
+  ProxyPool,
+} from './youtube/proxy.js';
+
+export {
+  decryptVaultSecret,
+  encryptVaultSecret,
+  generateGatewayApiKey,
+  hashApiKey,
+  resolveVaultMasterKey,
+  verifyHmacSha256Signature,
+} from './gateway/crypto.js';
+
+export {
+  getCatalogTool,
+  listCatalogTools,
+  TOOL_CATALOG,
+  toPublicCatalogEntry,
+  type CatalogToolEntry,
+} from './gateway/catalog.js';
+
+export {
+  authenticateGatewayApiKey,
+  chargeWorkspaceToolCall,
+  createGatewayApiKey,
+  creditWorkspace,
+  DEFAULT_DAILY_SPEND_CAP_MICROS,
+  DEFAULT_STARTER_BALANCE_MICROS,
+  DEFAULT_WORKSPACE_ID,
+  deleteByokVaultSecret,
+  ensureDefaultWorkspace,
+  ensureWorkspace,
+  findMatchingVaultByok,
+  getAllToolsTelemetry,
+  getDecryptedByokSecret,
+  getTodaySpendMicros,
+  getWorkspace,
+  listByokVaultSecrets,
+  listCreditLedger,
+  listGatewayApiKeys,
+  listToolCallLogs,
+  recordToolCallLog,
+  revokeGatewayApiKey,
+  updateWorkspaceSpendCap,
+  upsertByokVaultSecret,
+} from './gateway/billing.js';
+
+export {
+  executeGatewayTool,
+  type ExecuteGatewayToolRequest,
+} from './gateway/executor.js';
+
+export {
+  processBillingWebhook,
+  type BillingWebhookResult,
+} from './gateway/webhooks.js';
+
+export { renderLlmsTxt, renderSkillMd } from './gateway/llms.js';
 
 export {
   DEFAULT_MODELS_BY_PROVIDER,

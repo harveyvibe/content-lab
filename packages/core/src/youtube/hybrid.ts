@@ -1,8 +1,10 @@
 import type {
   AiAnalysisRecord,
+  AiProviderId,
   AiTaskType,
   ChannelBreakdownResult,
   ChannelSummary,
+  CommentMiningResult,
   DataMode,
   DataSourceType,
   DemonetizationAiReview,
@@ -12,15 +14,34 @@ import type {
   KeywordResearchResult,
   NicheOutlierSearchFilters,
   NicheOutlierSearchResult,
+  PortfolioAuditBatchResult,
+  PrePublishCheckInput,
+  PrePublishFlightResult,
+  SponsorIntelResult,
   TranscriptResult,
   VideoDetailResult,
+  VideoHeatmapResult,
   VideoRecord,
 } from '../types.js';
+import { mineCommentInsights } from '../analytics/comments.js';
 import {
   attachDemonetizationAiReview,
   evaluateDemonetizationRisk,
 } from '../analytics/demonetization.js';
-import { analyzeThumbnailsVisualSimilarity } from '../analytics/thumbnail-similarity.js';
+import { analyzeHeatmapRetention } from '../analytics/heatmap.js';
+import { evaluatePrePublishFlightCheck } from '../analytics/pre-publish.js';
+import {
+  analyzeSponsorIntelligence,
+  fetchSponsorBlockSegments,
+} from '../analytics/sponsors.js';
+import {
+  analyzeThumbnailsVisualSimilarity,
+  compareTargetThumbnailAgainstPool,
+  decodeThumbnailBase64ToVector,
+  fetchSingleThumbnailVector,
+  fetchThumbnailSampleVectors,
+  type ThumbnailSampleVector,
+} from '../analytics/thumbnail-similarity.js';
 import {
   aggregateChannelTitleInsights,
   computeChannelFormatBaseline,
@@ -30,6 +51,7 @@ import {
 } from '../analytics/outlier.js';
 import { scoreVideoPackagingSeo } from '../analytics/seo.js';
 import {
+  DEFAULT_MODELS_BY_PROVIDER,
   fetchThumbnailAsBase64,
   resolveAiConfig,
   runAiCompletion,
@@ -52,6 +74,7 @@ import {
   isAiProviderConfigured,
   isChannelInWatchlist,
   listWatchlistChannels,
+  recordPortfolioAuditSnapshot,
   saveAiAnalysis,
   setCached,
   touchWatchlistChannel,
@@ -67,7 +90,9 @@ import {
 import {
   fetchChannelAndVideosInnertube,
   fetchTranscriptInnertube,
+  fetchVideoCommentsInnertube,
   fetchVideoDetailInnertube,
+  fetchVideoHeatmapInnertube,
   resolveChannelIdInnertube,
   searchVideosInnertube,
 } from './innertube.js';
@@ -716,11 +741,44 @@ export class HybridYouTubeClient {
     task: AiTaskType;
     userNiche?: string;
     forceRefresh?: boolean;
+    providerOverride?: AiProviderId;
+    apiKeyOverride?: string;
   }): Promise<AiAnalysisRecord> {
-    const settings = await getStoredSettings();
+    const rawSettings = await getStoredSettings();
+    const settings =
+      input.providerOverride && input.apiKeyOverride
+        ? {
+            ...rawSettings,
+            aiProvider: input.providerOverride,
+            aiModel:
+              rawSettings.aiProvider === input.providerOverride
+                ? rawSettings.aiModel
+                : DEFAULT_MODELS_BY_PROVIDER[input.providerOverride],
+            openaiApiKey:
+              input.providerOverride === 'openai'
+                ? input.apiKeyOverride
+                : rawSettings.openaiApiKey,
+            anthropicApiKey:
+              input.providerOverride === 'anthropic'
+                ? input.apiKeyOverride
+                : rawSettings.anthropicApiKey,
+            geminiApiKey:
+              input.providerOverride === 'gemini'
+                ? input.apiKeyOverride
+                : rawSettings.geminiApiKey,
+            openrouterApiKey:
+              input.providerOverride === 'openrouter'
+                ? input.apiKeyOverride
+                : rawSettings.openrouterApiKey,
+            customApiKey:
+              input.providerOverride === 'custom'
+                ? input.apiKeyOverride
+                : rawSettings.customApiKey,
+          }
+        : rawSettings;
     if (!isAiProviderConfigured(settings)) {
       throw new Error(
-        `AI provider "${settings.aiProvider}" is not configured. Open Settings to add your API key or configure local Ollama.`,
+        `AI provider "${settings.aiProvider}" is not configured. Open Settings or Console BYOK Vault to add your API key or configure local Ollama.`,
       );
     }
 
@@ -974,6 +1032,270 @@ export class HybridYouTubeClient {
     }
 
     return audit;
+  }
+
+  async runPrePublishCheck(
+    input: PrePublishCheckInput,
+  ): Promise<PrePublishFlightResult> {
+    const settings = await getStoredSettings();
+    const hl = settings.defaultHl || 'en';
+    const gl = settings.defaultGl || 'US';
+
+    const breakdown = await this.getChannelBreakdown(input.channel, {
+      limit: 25,
+      includeShorts: false,
+      hl,
+      gl,
+    });
+
+    const rawVideos = breakdown.videos.map((e) => e.video);
+    const longPool = rawVideos.filter((v) => !v.isShort);
+    const pool = (longPool.length >= 4 ? longPool : rawVideos).slice(0, 12);
+
+    let thumbnailComparison: {
+      avgSimilarity: number | null;
+      maxSimilarity: number | null;
+      closestVideoId: string | null;
+    } | null = null;
+
+    let draftThumbVector: ThumbnailSampleVector | null = null;
+    if (input.thumbnailBase64) {
+      draftThumbVector = decodeThumbnailBase64ToVector(
+        'draft',
+        input.thumbnailBase64,
+      );
+    } else if (input.thumbnailUrl) {
+      draftThumbVector = await fetchSingleThumbnailVector(
+        'draft',
+        input.thumbnailUrl,
+      );
+    }
+
+    if (draftThumbVector) {
+      const sampleVectors = await fetchThumbnailSampleVectors(pool, 10);
+      thumbnailComparison = compareTargetThumbnailAgainstPool(
+        draftThumbVector,
+        sampleVectors,
+      );
+    }
+
+    const recentTranscripts =
+      input.script && input.script.trim().length >= 30
+        ? await mapWithConcurrency(pool.slice(0, 3), 2, async (v) => {
+            const trCacheKey = `transcript:v1:${v.id}:${hl}`;
+            const cachedTr = await getCached<TranscriptResult>(trCacheKey);
+            if (cachedTr) return { videoId: v.id, transcript: cachedTr };
+            const tr = await fetchTranscriptInnertube(v.id, hl, gl);
+            if (tr.available) {
+              await setCached(trCacheKey, tr, TRANSCRIPT_CACHE_TTL_MS);
+            }
+            return { videoId: v.id, transcript: tr };
+          })
+        : [];
+
+    return evaluatePrePublishFlightCheck({
+      channel: breakdown.channel,
+      recentVideos: rawVideos,
+      recentTranscripts,
+      draftTitle: input.title,
+      draftScript: input.script,
+      draftDurationSeconds: input.durationSeconds,
+      thumbnailComparison,
+    });
+  }
+
+  async auditChannelPortfolio(
+    channels: string[],
+    options: {
+      workspaceId?: string;
+      includeThumbnails?: boolean;
+      includeTranscripts?: boolean;
+      forceRefresh?: boolean;
+      persistToPortfolio?: boolean;
+    } = {},
+  ): Promise<PortfolioAuditBatchResult> {
+    const cleaned = Array.from(
+      new Set(channels.map((c) => c.trim()).filter(Boolean)),
+    ).slice(0, 25);
+
+    const items = await mapWithConcurrency(cleaned, 2, async (chInput) => {
+      try {
+        const audit = await this.auditChannelDemonetization(chInput, {
+          includeThumbnails: options.includeThumbnails,
+          includeTranscripts: options.includeTranscripts,
+          forceRefresh: options.forceRefresh,
+        });
+        let record;
+        if (options.persistToPortfolio !== false) {
+          record = await recordPortfolioAuditSnapshot({
+            workspaceId: options.workspaceId,
+            channel: audit.channel,
+            overallRiskScore: audit.overallRiskScore,
+            verdict: audit.verdict,
+          });
+        }
+        return { channel: chInput, audit, record };
+      } catch (err) {
+        return {
+          channel: chInput,
+          error: err instanceof Error ? err.message : 'Channel audit failed',
+        };
+      }
+    });
+
+    items.sort((a, b) => {
+      const sa = a.audit?.overallRiskScore ?? -1;
+      const sb = b.audit?.overallRiskScore ?? -1;
+      return sb - sa;
+    });
+
+    const succeeded = items.filter((i) => i.audit);
+    const avgRiskScore =
+      succeeded.length > 0
+        ? Math.round(
+            succeeded.reduce((sum, i) => sum + (i.audit?.overallRiskScore ?? 0), 0) /
+              succeeded.length,
+          )
+        : 0;
+    const highRiskChannelsCount = succeeded.filter(
+      (i) =>
+        i.audit?.verdict === 'high_risk' || i.audit?.verdict === 'critical_risk',
+    ).length;
+
+    return {
+      auditedCount: succeeded.length,
+      failedCount: items.length - succeeded.length,
+      avgRiskScore,
+      highRiskChannelsCount,
+      items,
+      auditedAt: new Date().toISOString(),
+    };
+  }
+
+  async getVideoHeatmap(
+    videoInput: string,
+    options: { forceRefresh?: boolean; hl?: string; gl?: string } = {},
+  ): Promise<VideoHeatmapResult> {
+    const videoId = parseVideoId(videoInput);
+    if (!videoId) {
+      throw new Error(`Invalid YouTube video ID or URL: "${videoInput}"`);
+    }
+    const settings = await getStoredSettings();
+    const hl = options.hl || settings.defaultHl || 'en';
+    const gl = options.gl || settings.defaultGl || 'US';
+
+    const cacheKey = `heatmap:v1:${videoId}:${hl}:${gl}`;
+    if (!options.forceRefresh) {
+      const cached = await getCached<VideoHeatmapResult>(cacheKey);
+      if (cached) return cached;
+    }
+
+    const [markers, detail] = await Promise.all([
+      fetchVideoHeatmapInnertube(videoId, hl, gl),
+      this.getVideoDetail(videoId, { includeTranscript: true, hl, gl }).catch(
+        () => null,
+      ),
+    ]);
+
+    const result = analyzeHeatmapRetention(
+      videoId,
+      markers,
+      detail?.transcript.segments ?? [],
+      detail?.enriched.video.durationSeconds,
+    );
+    await setCached(cacheKey, result, SEARCH_CACHE_TTL_MS * 3);
+    return result;
+  }
+
+  async mineVideoComments(
+    videoInput: string,
+    options: {
+      limit?: number;
+      sortBy?: 'TOP_COMMENTS' | 'NEWEST_FIRST';
+      forceRefresh?: boolean;
+      hl?: string;
+      gl?: string;
+    } = {},
+  ): Promise<CommentMiningResult> {
+    const videoId = parseVideoId(videoInput);
+    if (!videoId) {
+      throw new Error(`Invalid YouTube video ID or URL: "${videoInput}"`);
+    }
+    const settings = await getStoredSettings();
+    const hl = options.hl || settings.defaultHl || 'en';
+    const gl = options.gl || settings.defaultGl || 'US';
+    const limit = Math.min(Math.max(options.limit ?? 60, 10), 120);
+    const sortBy = options.sortBy ?? 'TOP_COMMENTS';
+
+    const cacheKey = `comments:v1:${videoId}:${limit}:${sortBy}:${hl}:${gl}`;
+    if (!options.forceRefresh) {
+      const cached = await getCached<CommentMiningResult>(cacheKey);
+      if (cached) return cached;
+    }
+
+    try {
+      const comments = await fetchVideoCommentsInnertube(
+        videoId,
+        limit,
+        sortBy,
+        hl,
+        gl,
+      );
+      const result = mineCommentInsights(videoId, comments);
+      await setCached(cacheKey, result, SEARCH_CACHE_TTL_MS * 3);
+      return result;
+    } catch (err) {
+      return {
+        videoId,
+        available: false,
+        totalSampled: 0,
+        unansweredQuestions: [],
+        painPointsAndRequests: [],
+        objectionsAndDebates: [],
+        ideaClusters: [],
+        topComments: [],
+        reason:
+          err instanceof Error
+            ? err.message
+            : 'Unable to fetch comments for this video.',
+      };
+    }
+  }
+
+  async getVideoSponsorIntel(
+    videoInput: string,
+    options: { forceRefresh?: boolean; hl?: string; gl?: string } = {},
+  ): Promise<SponsorIntelResult> {
+    const videoId = parseVideoId(videoInput);
+    if (!videoId) {
+      throw new Error(`Invalid YouTube video ID or URL: "${videoInput}"`);
+    }
+    const settings = await getStoredSettings();
+    const hl = options.hl || settings.defaultHl || 'en';
+    const gl = options.gl || settings.defaultGl || 'US';
+
+    const cacheKey = `sponsors:v1:${videoId}:${hl}:${gl}`;
+    if (!options.forceRefresh) {
+      const cached = await getCached<SponsorIntelResult>(cacheKey);
+      if (cached) return cached;
+    }
+
+    const [segments, detail] = await Promise.all([
+      fetchSponsorBlockSegments(videoId),
+      this.getVideoDetail(videoId, { includeTranscript: true, hl, gl }).catch(
+        () => null,
+      ),
+    ]);
+
+    const result = analyzeSponsorIntelligence({
+      videoId,
+      segments,
+      description: detail?.enriched.video.description ?? null,
+      transcriptSegments: detail?.transcript.segments ?? [],
+      durationSeconds: detail?.enriched.video.durationSeconds,
+    });
+    await setCached(cacheKey, result, TRANSCRIPT_CACHE_TTL_MS);
+    return result;
   }
 }
 

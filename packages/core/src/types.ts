@@ -486,3 +486,339 @@ export interface DemonetizationAuditResult {
   auditedAt: string;
 }
 
+export type PrePublishCheckId =
+  | 'thumbnail_similarity'
+  | 'title_repetition'
+  | 'script_originality'
+  | 'duration_monotony'
+  | 'upload_cadence';
+
+export type PrePublishVerdict =
+  | 'clear_for_takeoff'
+  | 'caution_revise'
+  | 'hold_high_risk';
+
+export interface PrePublishCheckInput {
+  channel: string;
+  title: string;
+  script?: string;
+  durationSeconds?: number;
+  thumbnailUrl?: string;
+  thumbnailBase64?: string;
+}
+
+export interface PrePublishCheckItem {
+  id: PrePublishCheckId;
+  name: string;
+  status: RiskLevel;
+  riskScore: number;
+  weight: number;
+  metricValue: string;
+  evidence: string;
+  recommendation: string;
+}
+
+export interface PrePublishFlightResult {
+  channel: ChannelSummary;
+  draftTitle: string;
+  flightScore: number;
+  riskScore: number;
+  verdict: PrePublishVerdict;
+  closestThumbnailMatch: {
+    videoId: string;
+    title: string;
+    thumbnailUrl: string;
+    similarity: number;
+  } | null;
+  closestTitleMatch: {
+    videoId: string;
+    title: string;
+    similarity: number;
+  } | null;
+  checks: PrePublishCheckItem[];
+  actionChecklist: string[];
+  comparedVideosCount: number;
+  checkedAt: string;
+}
+
+export interface PublishedAuditReportRecord {
+  slug: string;
+  workspaceId: string;
+  channelId: string;
+  channelTitle: string;
+  channelHandle: string | null;
+  overallRiskScore: number;
+  verdict: DemonetizationVerdict;
+  audit: DemonetizationAuditResult;
+  createdAt: string;
+}
+
+export interface PortfolioChannelRecord {
+  id: number;
+  workspaceId: string;
+  name: string;
+  channelId: string;
+  channelHandle: string | null;
+  channelTitle: string;
+  avatarUrl: string | null;
+  lastRiskScore: number | null;
+  previousRiskScore: number | null;
+  riskDelta: number | null;
+  lastVerdict: DemonetizationVerdict | null;
+  lastAuditedAt: string | null;
+  createdAt: string;
+}
+
+export interface PortfolioAuditBatchResult {
+  auditedCount: number;
+  failedCount: number;
+  avgRiskScore: number;
+  highRiskChannelsCount: number;
+  items: Array<{
+    channel: string;
+    record?: PortfolioChannelRecord;
+    audit?: DemonetizationAuditResult;
+    error?: string;
+  }>;
+  auditedAt: string;
+}
+
+export interface HeatmapMarkerPoint {
+  startMs: number;
+  durationMs: number;
+  intensity: number;
+}
+
+export interface HeatmapPeakInsight {
+  rank: number;
+  startMs: number;
+  endMs: number;
+  timestampLabel: string;
+  intensity: number;
+  transcriptExcerpt: string;
+}
+
+export interface VideoHeatmapResult {
+  videoId: string;
+  available: boolean;
+  markers: HeatmapMarkerPoint[];
+  peaks: HeatmapPeakInsight[];
+  avgIntensity: number;
+  hookIntensity: number | null;
+  reason?: string;
+}
+
+export interface VideoCommentItem {
+  id: string;
+  author: string;
+  text: string;
+  likeCount: number;
+  replyCount: number;
+  publishedText: string | null;
+  isPinned: boolean;
+  isHearted: boolean;
+  isCreator: boolean;
+}
+
+export interface CommentIdeaCluster {
+  topic: string;
+  mentions: number;
+  sampleQuotes: string[];
+  suggestedAngle: string;
+}
+
+export interface CommentMiningResult {
+  videoId: string;
+  available: boolean;
+  totalSampled: number;
+  unansweredQuestions: VideoCommentItem[];
+  painPointsAndRequests: VideoCommentItem[];
+  objectionsAndDebates: VideoCommentItem[];
+  ideaClusters: CommentIdeaCluster[];
+  topComments: VideoCommentItem[];
+  reason?: string;
+}
+
+export type SponsorPlacementBucket =
+  | 'none'
+  | 'pre_roll'
+  | 'early_mid'
+  | 'mid_roll'
+  | 'late_roll';
+
+export interface SponsorSegmentItem {
+  uuid: string;
+  category: string;
+  actionType: string;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  placementPct: number | null;
+  transcriptExcerpt: string;
+}
+
+export interface SponsorIntelResult {
+  videoId: string;
+  hasPaidSponsor: boolean;
+  totalSponsorSeconds: number;
+  sponsorSharePct: number;
+  placementBucket: SponsorPlacementBucket;
+  detectedBrands: string[];
+  promoDomains: string[];
+  couponCodes: string[];
+  segments: SponsorSegmentItem[];
+  sourceNotes: string[];
+}
+
+export type ToolCategory =
+  | 'ypp_shield'
+  | 'youtube_intel'
+  | 'ai_studio'
+  | 'workspace';
+
+export type GatewayBillingMode =
+  | 'free'
+  | 'local_free'
+  | 'byok_free'
+  | 'credit_charged'
+  | 'miss_free'
+  | 'denied';
+
+export type GatewayTransport = 'rest' | 'mcp_http' | 'mcp_stdio' | 'cli' | 'web';
+
+export type ByokVaultProvider =
+  | 'youtube'
+  | 'openai'
+  | 'anthropic'
+  | 'gemini'
+  | 'openrouter'
+  | 'custom';
+
+export interface ToolParameterDoc {
+  name: string;
+  type: string;
+  required: boolean;
+  description: string;
+  defaultValue?: unknown;
+}
+
+export interface ToolTelemetrySummary {
+  totalCalls: number;
+  successCalls: number;
+  missCalls: number;
+  errorCalls: number;
+  successRatePct: number;
+  avgLatencyMs: number;
+}
+
+export interface ToolCatalogPublicEntry {
+  id: string;
+  mcpName: string;
+  name: string;
+  category: ToolCategory;
+  description: string;
+  priceUsdMicros: number;
+  priceDisplay: string;
+  byokFree: boolean;
+  byokProviders: ByokVaultProvider[];
+  cacheable: boolean;
+  cacheTtlSec: number;
+  parameters: ToolParameterDoc[];
+  sampleInput: Record<string, unknown>;
+  sampleOutput: Record<string, unknown>;
+  telemetry: ToolTelemetrySummary;
+}
+
+export interface GatewayWorkspaceRecord {
+  id: string;
+  name: string;
+  plan: string;
+  balanceMicros: number;
+  dailySpendCapMicros: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GatewayApiKeyRecord {
+  id: string;
+  workspaceId: string;
+  name: string;
+  keyPrefix: string;
+  scopes: string[];
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface ByokVaultEntryRecord {
+  id: number;
+  workspaceId: string;
+  provider: ByokVaultProvider;
+  maskedPreview: string;
+  updatedAt: string;
+}
+
+export interface CreditLedgerRecord {
+  id: number;
+  workspaceId: string;
+  entryType: 'starter_grant' | 'topup' | 'tool_charge' | 'refund' | 'adjustment';
+  amountMicros: number;
+  balanceAfterMicros: number;
+  toolId: string | null;
+  referenceId: string | null;
+  description: string;
+  createdAt: string;
+}
+
+export interface GatewayCallLogRecord {
+  id: number;
+  workspaceId: string;
+  apiKeyId: string | null;
+  toolId: string;
+  transport: GatewayTransport;
+  status: 'ok' | 'miss' | 'error' | 'denied';
+  billingMode: GatewayBillingMode;
+  costMicros: number;
+  latencyMs: number;
+  cacheHit: boolean;
+  errorMessage: string | null;
+  createdAt: string;
+}
+
+export interface GatewayExecutionMeta {
+  toolId: string;
+  mcpName: string;
+  workspaceId: string;
+  billingMode: GatewayBillingMode;
+  costMicros: number;
+  costUsdDisplay: string;
+  balanceMicros: number;
+  balanceUsdDisplay: string;
+  todaySpendMicros: number;
+  dailySpendCapMicros: number;
+  latencyMs: number;
+  cacheHit: boolean;
+}
+
+export interface GatewayExecutionResult<T = unknown> {
+  ok: boolean;
+  status: number;
+  code?: string;
+  error?: string;
+  data?: T;
+  meta?: GatewayExecutionMeta;
+}
+
+export interface ProxyPoolStats {
+  enabled: boolean;
+  totalProxies: number;
+  healthyProxies: number;
+  proxies: Array<{
+    maskedUrl: string;
+    healthy: boolean;
+    successCount: number;
+    failCount: number;
+    cooldownUntil: string | null;
+  }>;
+}
+

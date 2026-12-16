@@ -176,6 +176,94 @@ const INIT_STATEMENTS: string[] = [
     value TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );`,
+  `CREATE TABLE IF NOT EXISTS published_audit_reports (
+    slug TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'default',
+    channel_id TEXT NOT NULL,
+    channel_title TEXT NOT NULL,
+    channel_handle TEXT,
+    overall_risk_score INTEGER NOT NULL,
+    verdict TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );`,
+  'CREATE INDEX IF NOT EXISTS idx_published_reports_channel ON published_audit_reports(channel_id);',
+  `CREATE TABLE IF NOT EXISTS portfolio_monitors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id TEXT NOT NULL DEFAULT 'default',
+    name TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    channel_handle TEXT,
+    channel_title TEXT NOT NULL,
+    avatar_url TEXT,
+    last_risk_score INTEGER,
+    previous_risk_score INTEGER,
+    last_verdict TEXT,
+    last_audited_at TEXT,
+    created_at TEXT NOT NULL
+  );`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_portfolio_workspace_channel ON portfolio_monitors(workspace_id, channel_id);',
+  `CREATE TABLE IF NOT EXISTS gateway_workspaces (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    plan TEXT NOT NULL DEFAULT 'free_local',
+    balance_micros INTEGER NOT NULL DEFAULT 1000000,
+    daily_spend_cap_micros INTEGER NOT NULL DEFAULT 5000000,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS gateway_api_keys (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    key_prefix TEXT NOT NULL,
+    key_hash TEXT NOT NULL UNIQUE,
+    scopes_json TEXT NOT NULL DEFAULT '["*"]',
+    last_used_at TEXT,
+    revoked_at TEXT,
+    created_at TEXT NOT NULL
+  );`,
+  'CREATE INDEX IF NOT EXISTS idx_gateway_api_keys_workspace ON gateway_api_keys(workspace_id);',
+  `CREATE TABLE IF NOT EXISTS gateway_byok_vault (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    encrypted_secret TEXT NOT NULL,
+    iv TEXT NOT NULL,
+    auth_tag TEXT NOT NULL,
+    masked_preview TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_gateway_byok_workspace_provider ON gateway_byok_vault(workspace_id, provider);',
+  `CREATE TABLE IF NOT EXISTS gateway_credit_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id TEXT NOT NULL,
+    entry_type TEXT NOT NULL,
+    amount_micros INTEGER NOT NULL,
+    balance_after_micros INTEGER NOT NULL,
+    tool_id TEXT,
+    reference_id TEXT,
+    description TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );`,
+  'CREATE INDEX IF NOT EXISTS idx_gateway_ledger_workspace_created ON gateway_credit_ledger(workspace_id, created_at);',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_gateway_ledger_reference ON gateway_credit_ledger(reference_id) WHERE reference_id IS NOT NULL;',
+  `CREATE TABLE IF NOT EXISTS gateway_call_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id TEXT NOT NULL,
+    api_key_id TEXT,
+    tool_id TEXT NOT NULL,
+    transport TEXT NOT NULL,
+    status TEXT NOT NULL,
+    billing_mode TEXT NOT NULL,
+    cost_micros INTEGER NOT NULL DEFAULT 0,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    cache_hit INTEGER NOT NULL DEFAULT 0,
+    error_message TEXT,
+    created_at TEXT NOT NULL
+  );`,
+  'CREATE INDEX IF NOT EXISTS idx_gateway_logs_workspace_created ON gateway_call_logs(workspace_id, created_at);',
+  'CREATE INDEX IF NOT EXISTS idx_gateway_logs_tool ON gateway_call_logs(tool_id);',
 ];
 
 export async function ensureDbReady(): Promise<ContentLabDb> {

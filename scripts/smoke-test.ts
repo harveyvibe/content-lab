@@ -161,7 +161,7 @@ async function main() {
       'index.js',
     );
     const tools = await testMcpStdio(mcpDist);
-    assert.equal(tools.length, 8, `Expected 8 MCP tools, got ${tools.length}`);
+    assert.equal(tools.length, 15, `Expected 15 MCP tools, got ${tools.length}`);
     console.log(`   OK: MCP exposed tools: ${tools.join(', ')}`);
 
     console.log('6) Testing Channel Demonetization Risk Audit (@Fireship)...');

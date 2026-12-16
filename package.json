@@ -10,10 +10,11 @@
   ],
   "scripts": {
     "dev": "npm --workspace @content-lab/web run dev",
-    "build": "npm --workspace @content-lab/core run build && npm --workspace @content-lab/mcp run build && npm --workspace @content-lab/web run build",
-    "test": "npm --workspace @content-lab/core run test",
-    "typecheck": "npm --workspace @content-lab/core run typecheck && npm --workspace @content-lab/mcp run typecheck && npm --workspace @content-lab/web run typecheck",
+    "build": "npm --workspace @content-lab/core run build && npm --workspace @content-lab/mcp run build && npm --workspace @content-lab/cli run build && npm --workspace @content-lab/web run build",
+    "test": "npm --workspace @content-lab/core run test && npm --workspace @content-lab/mcp run test && npm --workspace @content-lab/cli run test",
+    "typecheck": "npm --workspace @content-lab/core run typecheck && npm --workspace @content-lab/mcp run typecheck && npm --workspace @content-lab/cli run typecheck && npm --workspace @content-lab/web run typecheck",
     "mcp": "npm --workspace @content-lab/mcp run start",
+    "cli": "npm --workspace @content-lab/cli run start --",
     "smoke": "npx tsx scripts/smoke-test.ts"
   },
   "engines": {
