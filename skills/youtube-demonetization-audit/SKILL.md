@@ -25,8 +25,12 @@ Use this workflow when a creator asks whether their channel—or a niche/competi
    - Call `audit_channel_demonetization` with the target `channel` (`includeThumbnails: true`, `includeTranscripts: true`).
    - If auditing the user's own channel, ask the 5 quick production workflow questions (`voiceSource`, `humanPresence`, `scriptProcess`, `visualVariety`, `footageOriginality`) or run the public check first and refine with the quiz.
    - Pass `includeAiReview: true` if the user wants a BYOK AI YPP-reviewer critique.
-2. **Interpret Results Honestly**
+2. **Pre-Publish Flight Check (Before Uploading)**
+   - Before releasing a new video, call `pre_publish_ypp_check` with `channel`, draft `title`, optional `script`, `durationSeconds`, and `thumbnailUrl` to verify visual/title/script/cadence differentiation against the channel's recent catalog.
+3. **Batch Agency / Fleet Portfolio Monitor**
+   - For faceless automation fleets or MCN agencies managing multiple channels, call `audit_channel_portfolio` with `channels` (`1–25`) to score every channel in parallel and track risk score deltas over time.
+4. **Interpret Results Honestly**
    - Always treat the risk score (`0–100`) and verdict (`low_risk`, `moderate_risk`, `high_risk`, `critical_risk`) as heuristic risk diagnostics—never claim to predict an official YouTube decision with certainty.
    - Highlight the specific measured evidence (`thumbnailSimilarityAvg`, title overlap, duration CV, uploads/week, transcript opener overlap, opinion vs AI cliché ratio).
-3. **Deliver the 5 Protective Moves**
+5. **Deliver the 5 Protective Moves**
    - Present prioritized fixes from `protectiveMoves` tailored to the user's failing signals (e.g., breaking visual templates, mining Reddit/community debates for authentic opinions, diversifying into 5–10 formats, adding a 15s human cameo or custom character, and pacing uploads at 1–3/week).
