@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   ArrowLeft,
+  BadgeDollarSign,
   Bookmark,
   BookmarkCheck,
   Check,
@@ -14,10 +16,20 @@ import {
   Flame,
   History,
   Loader2,
+  MessageSquare,
   Search,
   Sparkles,
   XCircle,
 } from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import {
   formatCompactNumber,
   formatDuration,
@@ -26,7 +38,10 @@ import {
   formatTimestampMs,
   getOutlierTierMeta,
   type AppSettings,
+  type CommentMiningResult,
+  type SponsorIntelResult,
   type VideoDetailResult,
+  type VideoHeatmapResult,
 } from '@content-lab/core/client';
 import { AiAnalysisPanel } from '@/components/AiAnalysisPanel';
 
@@ -42,11 +57,23 @@ export function VideoStudioClient({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<VideoDetailResult | null>(null);
-  const [rightTab, setRightTab] = useState<'ai' | 'transcript'>('ai');
+  const [rightTab, setRightTab] = useState<
+    'ai' | 'transcript' | 'heatmap' | 'comments' | 'sponsors'
+  >('ai');
   const [transcriptQuery, setTranscriptQuery] = useState('');
   const [copiedTranscript, setCopiedTranscript] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const [heatmap, setHeatmap] = useState<VideoHeatmapResult | null>(null);
+  const [commentsIntel, setCommentsIntel] = useState<CommentMiningResult | null>(
+    null,
+  );
+  const [sponsorIntel, setSponsorIntel] = useState<SponsorIntelResult | null>(
+    null,
+  );
+  const [intelLoading, setIntelLoading] = useState(false);
+  const [intelError, setIntelError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -118,6 +145,36 @@ export function VideoStudioClient({
       setCopiedTranscript(true);
       setTimeout(() => setCopiedTranscript(false), 1500);
     });
+  }
+
+  async function loadIntelTab(tab: 'heatmap' | 'comments' | 'sponsors') {
+    setRightTab(tab);
+    if (
+      (tab === 'heatmap' && heatmap) ||
+      (tab === 'comments' && commentsIntel) ||
+      (tab === 'sponsors' && sponsorIntel)
+    ) {
+      return;
+    }
+
+    setIntelLoading(true);
+    setIntelError(null);
+    try {
+      const res = await fetch(
+        `/api/video/${encodeURIComponent(videoId)}/intel?type=${tab}`,
+      );
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || `Failed to load ${tab}`);
+      if (tab === 'heatmap') setHeatmap(json as VideoHeatmapResult);
+      if (tab === 'comments') setCommentsIntel(json as CommentMiningResult);
+      if (tab === 'sponsors') setSponsorIntel(json as SponsorIntelResult);
+    } catch (err) {
+      setIntelError(
+        err instanceof Error ? err.message : `Failed to load ${tab}`,
+      );
+    } finally {
+      setIntelLoading(false);
+    }
   }
 
   if (loading) {
@@ -362,27 +419,27 @@ export function VideoStudioClient({
           </div>
         </div>
 
-        {/* Right Column: AI Studio & Transcript */}
+        {/* Right Column: AI Studio, Transcript, Heatmap, Comment Miner, Sponsor Intel */}
         <div className="space-y-4 lg:col-span-7">
           <div className="rounded-3xl border border-[#232329] bg-[#111115] p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
-              <div className="inline-flex rounded-xl border border-[#232329] bg-zinc-950 p-1">
+              <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[#232329] bg-zinc-950 p-1">
                 <button
                   type="button"
                   onClick={() => setRightTab('ai')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                     rightTab === 'ai'
                       ? 'bg-indigo-600 text-white'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  AI Studio (BYOK)
+                  AI Studio
                 </button>
                 <button
                   type="button"
                   onClick={() => setRightTab('transcript')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                     rightTab === 'transcript'
                       ? 'bg-indigo-600 text-white'
                       : 'text-zinc-400 hover:text-zinc-200'
@@ -394,10 +451,46 @@ export function VideoStudioClient({
                     ? `(${transcript.segments.length})`
                     : '(None)'}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => loadIntelTab('heatmap')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    rightTab === 'heatmap'
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Activity className="h-3.5 w-3.5" />
+                  Heatmap
+                </button>
+                <button
+                  type="button"
+                  onClick={() => loadIntelTab('comments')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    rightTab === 'comments'
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  Comments
+                </button>
+                <button
+                  type="button"
+                  onClick={() => loadIntelTab('sponsors')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    rightTab === 'sponsors'
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <BadgeDollarSign className="h-3.5 w-3.5" />
+                  Sponsors
+                </button>
               </div>
             </div>
 
-            {rightTab === 'ai' ? (
+            {rightTab === 'ai' && (
               <AiAnalysisPanel
                 videoId={video.id}
                 initialAnalyses={aiAnalyses}
@@ -405,7 +498,9 @@ export function VideoStudioClient({
                 aiProvider={initialSettings.aiProvider}
                 aiModel={initialSettings.aiModel}
               />
-            ) : (
+            )}
+
+            {rightTab === 'transcript' && (
               <div className="space-y-3">
                 {!transcript.available ? (
                   <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-6 text-xs text-zinc-400">
@@ -461,6 +556,301 @@ export function VideoStudioClient({
                     </div>
                   </>
                 )}
+              </div>
+            )}
+
+            {intelLoading &&
+              (rightTab === 'heatmap' ||
+                rightTab === 'comments' ||
+                rightTab === 'sponsors') && (
+                <div className="flex items-center gap-2 py-8 text-xs text-indigo-300">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Loading video intelligence...
+                </div>
+              )}
+
+            {intelError &&
+              (rightTab === 'heatmap' ||
+                rightTab === 'comments' ||
+                rightTab === 'sponsors') && (
+                <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200">
+                  {intelError}
+                </div>
+              )}
+
+            {rightTab === 'heatmap' && !intelLoading && heatmap && (
+              <div className="space-y-4 text-xs">
+                {!heatmap.available ? (
+                  <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-6 text-zinc-400">
+                    {heatmap.reason || 'Most Replayed heatmap unavailable.'}
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
+                        <div className="text-zinc-400">First 30s Hook</div>
+                        <div className="mt-1 text-base font-bold text-emerald-300">
+                          {heatmap.hookIntensity !== null
+                            ? `${Math.round(heatmap.hookIntensity * 100)}%`
+                            : '—'}
+                        </div>
+                      </div>
+                      <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
+                        <div className="text-zinc-400">Avg Intensity</div>
+                        <div className="mt-1 text-base font-bold text-indigo-300">
+                          {Math.round(heatmap.avgIntensity * 100)}%
+                        </div>
+                      </div>
+                      <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
+                        <div className="text-zinc-400">Replay Peaks</div>
+                        <div className="mt-1 text-base font-bold text-zinc-100">
+                          {heatmap.peaks.length}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="h-52 rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={heatmap.markers.map((m) => ({
+                            time: formatTimestampMs(m.startMs),
+                            intensity: Math.round(m.intensity * 100),
+                          }))}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke="#232329" vertical={false} />
+                          <XAxis
+                            dataKey="time"
+                            tick={{ fill: '#71717a', fontSize: 10 }}
+                            minTickGap={24}
+                          />
+                          <YAxis
+                            domain={[0, 100]}
+                            tick={{ fill: '#71717a', fontSize: 10 }}
+                            width={32}
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#09090b',
+                              borderColor: '#3f3f46',
+                              fontSize: '11px',
+                            }}
+                          />
+                          <Bar
+                            dataKey="intensity"
+                            fill="#6366f1"
+                            radius={[3, 3, 0, 0]}
+                          />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="font-semibold text-zinc-200">
+                        Top Replayed Moments + Transcript Alignment
+                      </div>
+                      {heatmap.peaks.map((pk) => (
+                        <div
+                          key={pk.rank}
+                          className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono font-bold text-indigo-300">
+                              #{pk.rank} · {pk.timestampLabel}
+                            </span>
+                            <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                              {Math.round(pk.intensity * 100)}% replay intensity
+                            </span>
+                          </div>
+                          {pk.transcriptExcerpt && (
+                            <p className="mt-1.5 text-zinc-300">
+                              &ldquo;{pk.transcriptExcerpt}&rdquo;
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {rightTab === 'comments' && !intelLoading && commentsIntel && (
+              <div className="space-y-4 text-xs">
+                {!commentsIntel.available ? (
+                  <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-6 text-zinc-400">
+                    {commentsIntel.reason || 'Comments unavailable.'}
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
+                        <div className="text-zinc-400">Sampled</div>
+                        <div className="mt-1 text-base font-bold text-zinc-100">
+                          {commentsIntel.totalSampled}
+                        </div>
+                      </div>
+                      <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
+                        <div className="text-zinc-400">Questions</div>
+                        <div className="mt-1 text-base font-bold text-indigo-300">
+                          {commentsIntel.unansweredQuestions.length}
+                        </div>
+                      </div>
+                      <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
+                        <div className="text-zinc-400">Idea Clusters</div>
+                        <div className="mt-1 text-base font-bold text-emerald-300">
+                          {commentsIntel.ideaClusters.length}
+                        </div>
+                      </div>
+                    </div>
+
+                    {commentsIntel.ideaClusters.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="font-semibold text-zinc-200">
+                          Next-Video Idea Clusters
+                        </div>
+                        {commentsIntel.ideaClusters.map((cl) => (
+                          <div
+                            key={cl.topic}
+                            className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3"
+                          >
+                            <div className="flex items-center justify-between font-semibold text-emerald-200">
+                              <span>{cl.topic}</span>
+                              <span>{cl.mentions} mentions</span>
+                            </div>
+                            <p className="mt-1 text-zinc-300">
+                              {cl.suggestedAngle}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
+                      <div className="font-semibold text-zinc-200">
+                        Top Unanswered Questions &amp; Pain Points
+                      </div>
+                      {[
+                        ...commentsIntel.unansweredQuestions,
+                        ...commentsIntel.painPointsAndRequests,
+                      ]
+                        .slice(0, 10)
+                        .map((c) => (
+                          <div
+                            key={c.id}
+                            className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3"
+                          >
+                            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                              <span className="font-semibold text-zinc-200">
+                                {c.author}
+                              </span>
+                              <span>{formatCompactNumber(c.likeCount)} likes</span>
+                            </div>
+                            <p className="mt-1 text-zinc-300">{c.text}</p>
+                          </div>
+                        ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {rightTab === 'sponsors' && !intelLoading && sponsorIntel && (
+              <div className="space-y-4 text-xs">
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
+                    <div className="text-zinc-400">Paid Sponsor</div>
+                    <div className="mt-1 text-base font-bold text-emerald-300">
+                      {sponsorIntel.hasPaidSponsor ? 'Detected' : 'None Found'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
+                    <div className="text-zinc-400">Ad Duration</div>
+                    <div className="mt-1 text-base font-bold text-zinc-100">
+                      {sponsorIntel.totalSponsorSeconds}s ({sponsorIntel.sponsorSharePct}%)
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
+                    <div className="text-zinc-400">Placement</div>
+                    <div className="mt-1 font-mono text-sm font-bold text-indigo-300">
+                      {sponsorIntel.placementBucket}
+                    </div>
+                  </div>
+                </div>
+
+                {(sponsorIntel.detectedBrands.length > 0 ||
+                  sponsorIntel.couponCodes.length > 0 ||
+                  sponsorIntel.promoDomains.length > 0) && (
+                  <div className="space-y-2 rounded-2xl border border-zinc-800 bg-zinc-950/60 p-4">
+                    {sponsorIntel.detectedBrands.length > 0 && (
+                      <div>
+                        <span className="font-semibold text-zinc-300">
+                          Detected Brands:{' '}
+                        </span>
+                        {sponsorIntel.detectedBrands.map((b) => (
+                          <span
+                            key={b}
+                            className="mr-1.5 inline-block rounded-full bg-indigo-500/20 px-2.5 py-0.5 font-semibold text-indigo-200"
+                          >
+                            {b}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {sponsorIntel.couponCodes.length > 0 && (
+                      <div>
+                        <span className="font-semibold text-zinc-300">
+                          Coupon Codes:{' '}
+                        </span>
+                        {sponsorIntel.couponCodes.map((c) => (
+                          <code
+                            key={c}
+                            className="mr-1.5 rounded bg-amber-500/20 px-2 py-0.5 font-mono text-amber-200"
+                          >
+                            {c}
+                          </code>
+                        ))}
+                      </div>
+                    )}
+                    {sponsorIntel.promoDomains.length > 0 && (
+                      <div>
+                        <span className="font-semibold text-zinc-300">
+                          Promo Domains:{' '}
+                        </span>
+                        <span className="font-mono text-zinc-400">
+                          {sponsorIntel.promoDomains.join(', ')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  {sponsorIntel.segments.map((seg) => (
+                    <div
+                      key={seg.uuid}
+                      className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="rounded bg-indigo-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-indigo-300">
+                          {seg.category}
+                        </span>
+                        <span className="font-mono text-zinc-400">
+                          {formatDuration(seg.startSec)} –{' '}
+                          {formatDuration(seg.endSec)} ({seg.durationSec}s)
+                        </span>
+                      </div>
+                      {seg.transcriptExcerpt && (
+                        <p className="mt-1.5 text-zinc-300">
+                          &ldquo;{seg.transcriptExcerpt}&rdquo;
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                  {sponsorIntel.sourceNotes.map((note, idx) => (
+                    <p key={idx} className="text-[11px] text-zinc-500">
+                      {note}
+                    </p>
+                  ))}
+                </div>
               </div>
             )}
           </div>

@@ -24,11 +24,12 @@ Creator intelligence tools like **vidIQ**, **1of10**, and **YTOutlier** charge r
 | :--- | :--- | :--- |
 | **Outlier Finder & Multiplier** | Paid tier | **Free (Zero-Key Hybrid Engine)** — leave-one-out trimmed median, Long-form vs Shorts isolation, VPH & `1 of 10` rank |
 | **Channel Breakdown & Title Lift** | Paid tier | **Free** — interactive views vs baseline chart + automated title pattern lift analysis |
-| **9-Signal Demonetization Audit** | Paid niche checkers | **Free** — thumbnail visual similarity (`dHash` + color histogram), title/script overlap, upload cadence, duration CV & 5-question quiz |
+| **YPP Shield Pro (9-Signal Audit + Pre-Publish + Fleet Monitor)** | Paid niche checkers | **Free Local / Pay-Per-Call Cloud** — visual thumbnail `dHash` similarity, Pre-Publish Flight Check, Batch Portfolio Monitor & shareable `/audit/[slug]` reports |
+| **Deep Video Intel (Heatmap, Comments, Sponsors)** | Fragmented paid tools | **Free Zero-Key** — Most Replayed retention peaks + transcript alignment, Comment Idea Miner (EN+VI), SponsorBlock + coupon extraction |
 | **Keyword Explorer & Competition** | Credit/query limits | **Free** — YouTube Autocomplete expansion + top-10 small-channel breakthrough scoring |
 | **Title / Thumbnail A/B Tracking** | Paid monitoring | **Free** — automatic local SQLite snapshots detect when rivals swap titles or thumbnails |
-| **AI Packaging & Thumbnail Vision** | Marked-up AI credits | **BYOK (Zero Markup)** — OpenAI, Gemini, Anthropic Claude, OpenRouter, **100% Free Local Ollama**, or Custom OpenAI API |
-| **MCP Server & Agent Skills** | Hosted paid MCP | **Included Locally** — `@content-lab/mcp` stdio server (8 tools) + 4 modular `skills/*/SKILL.md` playbooks + `.agents/skills/` (`obra/superpowers`) |
+| **AI Packaging & Thumbnail Vision** | Marked-up AI credits | **BYOK (Zero Markup = $0)** — OpenAI, Gemini, Anthropic Claude, OpenRouter, **100% Free Local Ollama**, or encrypted Console BYOK Vault |
+| **Remote HTTP MCP, CLI & Pay-Per-Call Gateway** | $69–$89/mo SaaS | **Included (`treg.to`-style)** — Remote Streamable HTTP `/mcp` + `stdio` (15 tools), `@content-lab/cli` (`clab`), `/llms.txt`, `/catalog`, `/console` (Micro-USD wallet, Spend Cap, Miss = $0) |
 
 ---
 
@@ -37,17 +38,23 @@ Creator intelligence tools like **vidIQ**, **1of10**, and **YTOutlier** charge r
 ```text
 content-lab/
 ├── packages/
-│   ├── core/          # @content-lab/core — Hybrid YouTube Engine (InnerTube + RSS + Data API v3 + Suggest),
-│   │                  # Outlier/SEO math, SQLite/Drizzle persistence, Multi-provider BYOK AI engine
-│   ├── mcp/           # @content-lab/mcp — Stdio MCP server exposing 8 creator research & AI tools
+│   ├── core/          # @content-lab/core — Hybrid YouTube Engine, Outlier/SEO/YPP Shield Pro,
+│   │                  # Retention Heatmap, Comment Miner, SponsorBlock Intel, Gateway Billing/BYOK Vault, Proxy Pool
+│   ├── mcp/           # @content-lab/mcp — Shared stdio + Streamable HTTP MCP server (15 tools)
+│   ├── cli/           # @content-lab/cli — CLI (`clab` / `content-lab`) for local & remote gateway calls
 │   └── extension/     # Phase 2 Chrome/Edge/Brave MV3 overlay extension roadmap
 ├── apps/
-│   └── web/           # @content-lab/web — Next.js 16 + Tailwind v4 Dark Creator Studio dashboard
+│   └── web/           # @content-lab/web — Next.js 16 Creator Studio, Tool Catalog (/catalog),
+│                      # Developer Console (/console), Remote MCP (/mcp), /llms.txt, & Shareable Audit Reports (/audit/[slug])
 ├── skills/            # Portable Creator Agent Skills (SKILL.md)
+│   ├── content-lab-gateway/
 │   ├── youtube-outlier-research/
 │   ├── youtube-packaging-coach/
 │   ├── youtube-demonetization-audit/
+│   ├── ypp-pre-publish-guardian/
+│   ├── video-retention-and-sponsors/
 │   └── competitor-intelligence/
+├── docs/              # Product design specs & milestone plans
 ├── .agents/skills/    # Git & engineering workflow skills from obra/superpowers (MIT)
 └── scripts/
     └── smoke-test.ts  # Live end-to-end verification (YouTube + Transcript + MCP)
@@ -117,21 +124,36 @@ Then add Content Lab to **Claude Desktop, Claude Code, Cursor, Codex, or Antigra
 }
 ```
 
-### Exposed MCP Tools
-1. `search_niche_outliers` — 2-stage niche search + channel baseline hydration
-2. `analyze_channel_outliers` — Channel breakdown, baselines, 1-of-10 ranks & title pattern lift
-3. `get_video_breakdown` — Metadata, outlier score, SEO audit, A/B snapshots & transcript
-4. `research_keywords` — Autocomplete expansion + top-10 competition/opportunity scoring
-5. `ai_analyze_outlier` — Run configured BYOK AI provider (`outlier_breakdown`, `thumbnail_audit`, `packaging_remix`, `hook_pacing`)
-6. `manage_swipe_file` — List, save, or remove outlier inspiration in SQLite
-7. `manage_watchlist` — Track competitor channels, refresh baselines & inspect A/B swaps
-8. `audit_channel_demonetization` — 9-signal YPP repetitive-content & AI-slop demonetization risk audit (including visual thumbnail similarity & optional 5-question quiz / BYOK AI review)
+### Exposed MCP Tools (15 Tools — `stdio` & Remote Streamable HTTP `/mcp`)
+1. `catalog_search` — Discover tools, live micro-USD prices, BYOK coverage & telemetry
+2. `catalog_get_tool` — Inspect parameters, pricing & sample payloads for any tool
+3. `search_niche_outliers` — 2-stage niche search + channel baseline hydration
+4. `analyze_channel_outliers` — Channel breakdown, baselines, 1-of-10 ranks & title pattern lift
+5. `get_video_breakdown` — Metadata, outlier score, SEO audit, A/B snapshots & transcript
+6. `research_keywords` — Autocomplete expansion + top-10 competition/opportunity scoring
+7. `get_video_retention_heatmap` — Most Replayed heatmap peaks correlated with transcript excerpts
+8. `mine_video_comments` — Unanswered questions, pain points, objections & next-video idea clusters
+9. `get_video_sponsor_intel` — SponsorBlock ad segments, placement timing, brands & promo codes
+10. `audit_channel_demonetization` — 9-signal YPP repetitive-content & AI-slop demonetization risk audit
+11. `pre_publish_ypp_check` — Pre-publish draft title, thumbnail, script & duration YPP flight check
+12. `audit_channel_portfolio` — Batch audit 1–25 channels with Portfolio risk delta tracking
+13. `ai_analyze_outlier` — Run BYOK or metered AI analysis (`outlier_breakdown`, `thumbnail_audit`, `packaging_remix`, `hook_pacing`)
+14. `manage_swipe_file` — List, save, or remove outlier inspiration in SQLite
+15. `manage_watchlist` — Track competitor channels, refresh baselines & inspect A/B swaps
+
+### Remote HTTP MCP, `/llms.txt` & CLI (`clab`)
+- **Remote Streamable HTTP MCP**: `http://content-lab.localhost/mcp` (or `<origin>/mcp`)
+- **Agent Discovery**: `<origin>/llms.txt`, `<origin>/skill.md`, and interactive `<origin>/catalog`
+- **CLI**: `npm run cli -- catalog list` or `npx @content-lab/cli audit @Fireship`
 
 ### Creator Agent Skills (`skills/`)
 Copy or link the directories inside `skills/` into your agent's skills folder (e.g., `.claude/skills/`):
+- [`skills/content-lab-gateway/SKILL.md`](skills/content-lab-gateway/SKILL.md)
 - [`skills/youtube-outlier-research/SKILL.md`](skills/youtube-outlier-research/SKILL.md)
 - [`skills/youtube-packaging-coach/SKILL.md`](skills/youtube-packaging-coach/SKILL.md)
 - [`skills/youtube-demonetization-audit/SKILL.md`](skills/youtube-demonetization-audit/SKILL.md)
+- [`skills/ypp-pre-publish-guardian/SKILL.md`](skills/ypp-pre-publish-guardian/SKILL.md)
+- [`skills/video-retention-and-sponsors/SKILL.md`](skills/video-retention-and-sponsors/SKILL.md)
 - [`skills/competitor-intelligence/SKILL.md`](skills/competitor-intelligence/SKILL.md)
 
 ### Git & Engineering Workflow Skills (`.agents/skills/`)

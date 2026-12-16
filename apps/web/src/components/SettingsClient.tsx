@@ -257,6 +257,13 @@ export function SettingsClient({ mcpEntryPath }: { mcpEntryPath: string }) {
           command: 'node',
           args: [mcpEntryPath],
         },
+        'content-lab-remote': {
+          type: 'http',
+          url: 'http://content-lab.localhost/mcp',
+          headers: {
+            Authorization: 'Bearer YOUR_CONTENT_LAB_TOKEN',
+          },
+        },
       },
     },
     null,
@@ -683,7 +690,7 @@ export function SettingsClient({ mcpEntryPath }: { mcpEntryPath: string }) {
           </button>
         </div>
         <p className="mt-1 text-xs text-zinc-400">
-          Add this local MCP server to Claude Desktop, Claude Code, Cursor, or Antigravity to expose all 8 Content Lab tools + pair with the 4 skills in <code className="text-indigo-300">skills/</code>.
+          Run locally via stdio (<code className="text-indigo-300">15 tools</code>) or connect via Remote Streamable HTTP (<code className="text-indigo-300">/mcp</code> &amp; <code className="text-indigo-300">/llms.txt</code>). Pair with the 7 modular skills in <code className="text-indigo-300">skills/</code>.
         </p>
 
         <pre className="mt-3 overflow-x-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-4 text-xs text-indigo-200">
