@@ -71,7 +71,7 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:3000** in your browser. Your local SQLite database is created automatically at `data/content-lab.db`.
+Open **http://content-lab.localhost** (or **http://127.0.0.1:31300**) in your browser — the web server binds `127.0.0.1:31300` by default (override with `HOST=127.0.0.1` / `PORT=31300` in your environment). Your local SQLite database is created automatically at `data/content-lab.db`.
 
 ---
 
