@@ -1,11 +1,14 @@
 import { Innertube } from 'youtubei.js';
 import type {
   ChannelSummary,
+  HeatmapMarkerPoint,
   TranscriptResult,
   TranscriptSegment,
   UploadDateFilter,
+  VideoCommentItem,
   VideoRecord,
 } from '../types.js';
+import { extractHeatmapMarkersFromVideoInfo } from '../analytics/heatmap.js';
 import {
   buildThumbnailFallbackUrl,
   parseChannelInput,
@@ -749,4 +752,75 @@ export async function fetchTranscriptInnertube(
     fullText: '',
     reason: 'No captions or transcript tracks found for this video.',
   };
+}
+
+export async function fetchVideoHeatmapInnertube(
+  videoId: string,
+  lang = 'en',
+  location = 'US',
+): Promise<HeatmapMarkerPoint[]> {
+  try {
+    const yt = await getFastInnertube(lang, location);
+    const info = await yt.getInfo(videoId);
+    return extractHeatmapMarkersFromVideoInfo(info);
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchVideoCommentsInnertube(
+  videoId: string,
+  limit = 60,
+  sortBy: 'TOP_COMMENTS' | 'NEWEST_FIRST' = 'TOP_COMMENTS',
+  lang = 'en',
+  location = 'US',
+): Promise<VideoCommentItem[]> {
+  const cappedLimit = Math.min(Math.max(limit, 10), 120);
+  const yt = await getFastInnertube(lang, location);
+  const results: VideoCommentItem[] = [];
+  const seen = new Set<string>();
+
+  const collectFromPage = (page: Awaited<ReturnType<Innertube['getComments']>>) => {
+    for (const thread of page.contents) {
+      const c = thread.comment;
+      if (!c) continue;
+      const text = textOf(c.content);
+      if (!text) continue;
+      const id = c.comment_id || `${c.author?.id || 'u'}-${results.length}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      results.push({
+        id,
+        author: c.author?.name || 'Viewer',
+        text,
+        likeCount: parseViewCountText(c.like_count),
+        replyCount: parseViewCountText(c.reply_count),
+        publishedText: c.published_time || null,
+        isPinned: Boolean(c.is_pinned),
+        isHearted: Boolean(c.is_hearted),
+        isCreator: Boolean(c.author_is_channel_owner || c.author?.is_creator),
+      });
+      if (results.length >= cappedLimit) break;
+    }
+  };
+
+  let page = await yt.getComments(videoId, sortBy);
+  collectFromPage(page);
+
+  let continuations = 0;
+  while (
+    results.length < cappedLimit &&
+    page.has_continuation &&
+    continuations < 2
+  ) {
+    try {
+      page = await page.getContinuation();
+      collectFromPage(page);
+      continuations += 1;
+    } catch {
+      break;
+    }
+  }
+
+  return results;
 }

@@ -583,3 +583,90 @@ export interface PortfolioAuditBatchResult {
   auditedAt: string;
 }
 
+export interface HeatmapMarkerPoint {
+  startMs: number;
+  durationMs: number;
+  intensity: number;
+}
+
+export interface HeatmapPeakInsight {
+  rank: number;
+  startMs: number;
+  endMs: number;
+  timestampLabel: string;
+  intensity: number;
+  transcriptExcerpt: string;
+}
+
+export interface VideoHeatmapResult {
+  videoId: string;
+  available: boolean;
+  markers: HeatmapMarkerPoint[];
+  peaks: HeatmapPeakInsight[];
+  avgIntensity: number;
+  hookIntensity: number | null;
+  reason?: string;
+}
+
+export interface VideoCommentItem {
+  id: string;
+  author: string;
+  text: string;
+  likeCount: number;
+  replyCount: number;
+  publishedText: string | null;
+  isPinned: boolean;
+  isHearted: boolean;
+  isCreator: boolean;
+}
+
+export interface CommentIdeaCluster {
+  topic: string;
+  mentions: number;
+  sampleQuotes: string[];
+  suggestedAngle: string;
+}
+
+export interface CommentMiningResult {
+  videoId: string;
+  available: boolean;
+  totalSampled: number;
+  unansweredQuestions: VideoCommentItem[];
+  painPointsAndRequests: VideoCommentItem[];
+  objectionsAndDebates: VideoCommentItem[];
+  ideaClusters: CommentIdeaCluster[];
+  topComments: VideoCommentItem[];
+  reason?: string;
+}
+
+export type SponsorPlacementBucket =
+  | 'none'
+  | 'pre_roll'
+  | 'early_mid'
+  | 'mid_roll'
+  | 'late_roll';
+
+export interface SponsorSegmentItem {
+  uuid: string;
+  category: string;
+  actionType: string;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  placementPct: number | null;
+  transcriptExcerpt: string;
+}
+
+export interface SponsorIntelResult {
+  videoId: string;
+  hasPaidSponsor: boolean;
+  totalSponsorSeconds: number;
+  sponsorSharePct: number;
+  placementBucket: SponsorPlacementBucket;
+  detectedBrands: string[];
+  promoDomains: string[];
+  couponCodes: string[];
+  segments: SponsorSegmentItem[];
+  sourceNotes: string[];
+}
+

@@ -70,6 +70,18 @@ export {
 export { evaluatePrePublishFlightCheck } from './analytics/pre-publish.js';
 
 export {
+  analyzeHeatmapRetention,
+  extractHeatmapMarkersFromVideoInfo,
+} from './analytics/heatmap.js';
+
+export { mineCommentInsights } from './analytics/comments.js';
+
+export {
+  analyzeSponsorIntelligence,
+  fetchSponsorBlockSegments,
+} from './analytics/sponsors.js';
+
+export {
   analyzeThumbnailsVisualSimilarity,
   compareTargetThumbnailAgainstPool,
   computeColorHistogramFromRgba,
@@ -99,7 +111,9 @@ export { fetchChannelRssFeed } from './youtube/rss.js';
 export {
   fetchChannelAndVideosInnertube,
   fetchTranscriptInnertube,
+  fetchVideoCommentsInnertube,
   fetchVideoDetailInnertube,
+  fetchVideoHeatmapInnertube,
   resolveChannelIdInnertube,
   searchVideosInnertube,
 } from './youtube/innertube.js';

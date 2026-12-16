@@ -3,6 +3,7 @@ import type {
   AiTaskType,
   ChannelBreakdownResult,
   ChannelSummary,
+  CommentMiningResult,
   DataMode,
   DataSourceType,
   DemonetizationAiReview,
@@ -15,15 +16,23 @@ import type {
   PortfolioAuditBatchResult,
   PrePublishCheckInput,
   PrePublishFlightResult,
+  SponsorIntelResult,
   TranscriptResult,
   VideoDetailResult,
+  VideoHeatmapResult,
   VideoRecord,
 } from '../types.js';
+import { mineCommentInsights } from '../analytics/comments.js';
 import {
   attachDemonetizationAiReview,
   evaluateDemonetizationRisk,
 } from '../analytics/demonetization.js';
+import { analyzeHeatmapRetention } from '../analytics/heatmap.js';
 import { evaluatePrePublishFlightCheck } from '../analytics/pre-publish.js';
+import {
+  analyzeSponsorIntelligence,
+  fetchSponsorBlockSegments,
+} from '../analytics/sponsors.js';
 import {
   analyzeThumbnailsVisualSimilarity,
   compareTargetThumbnailAgainstPool,
@@ -79,7 +88,9 @@ import {
 import {
   fetchChannelAndVideosInnertube,
   fetchTranscriptInnertube,
+  fetchVideoCommentsInnertube,
   fetchVideoDetailInnertube,
+  fetchVideoHeatmapInnertube,
   resolveChannelIdInnertube,
   searchVideosInnertube,
 } from './innertube.js';
@@ -1124,6 +1135,132 @@ export class HybridYouTubeClient {
       items,
       auditedAt: new Date().toISOString(),
     };
+  }
+
+  async getVideoHeatmap(
+    videoInput: string,
+    options: { forceRefresh?: boolean; hl?: string; gl?: string } = {},
+  ): Promise<VideoHeatmapResult> {
+    const videoId = parseVideoId(videoInput);
+    if (!videoId) {
+      throw new Error(`Invalid YouTube video ID or URL: "${videoInput}"`);
+    }
+    const settings = await getStoredSettings();
+    const hl = options.hl || settings.defaultHl || 'en';
+    const gl = options.gl || settings.defaultGl || 'US';
+
+    const cacheKey = `heatmap:v1:${videoId}:${hl}:${gl}`;
+    if (!options.forceRefresh) {
+      const cached = await getCached<VideoHeatmapResult>(cacheKey);
+      if (cached) return cached;
+    }
+
+    const [markers, detail] = await Promise.all([
+      fetchVideoHeatmapInnertube(videoId, hl, gl),
+      this.getVideoDetail(videoId, { includeTranscript: true, hl, gl }).catch(
+        () => null,
+      ),
+    ]);
+
+    const result = analyzeHeatmapRetention(
+      videoId,
+      markers,
+      detail?.transcript.segments ?? [],
+      detail?.enriched.video.durationSeconds,
+    );
+    await setCached(cacheKey, result, SEARCH_CACHE_TTL_MS * 3);
+    return result;
+  }
+
+  async mineVideoComments(
+    videoInput: string,
+    options: {
+      limit?: number;
+      sortBy?: 'TOP_COMMENTS' | 'NEWEST_FIRST';
+      forceRefresh?: boolean;
+      hl?: string;
+      gl?: string;
+    } = {},
+  ): Promise<CommentMiningResult> {
+    const videoId = parseVideoId(videoInput);
+    if (!videoId) {
+      throw new Error(`Invalid YouTube video ID or URL: "${videoInput}"`);
+    }
+    const settings = await getStoredSettings();
+    const hl = options.hl || settings.defaultHl || 'en';
+    const gl = options.gl || settings.defaultGl || 'US';
+    const limit = Math.min(Math.max(options.limit ?? 60, 10), 120);
+    const sortBy = options.sortBy ?? 'TOP_COMMENTS';
+
+    const cacheKey = `comments:v1:${videoId}:${limit}:${sortBy}:${hl}:${gl}`;
+    if (!options.forceRefresh) {
+      const cached = await getCached<CommentMiningResult>(cacheKey);
+      if (cached) return cached;
+    }
+
+    try {
+      const comments = await fetchVideoCommentsInnertube(
+        videoId,
+        limit,
+        sortBy,
+        hl,
+        gl,
+      );
+      const result = mineCommentInsights(videoId, comments);
+      await setCached(cacheKey, result, SEARCH_CACHE_TTL_MS * 3);
+      return result;
+    } catch (err) {
+      return {
+        videoId,
+        available: false,
+        totalSampled: 0,
+        unansweredQuestions: [],
+        painPointsAndRequests: [],
+        objectionsAndDebates: [],
+        ideaClusters: [],
+        topComments: [],
+        reason:
+          err instanceof Error
+            ? err.message
+            : 'Unable to fetch comments for this video.',
+      };
+    }
+  }
+
+  async getVideoSponsorIntel(
+    videoInput: string,
+    options: { forceRefresh?: boolean; hl?: string; gl?: string } = {},
+  ): Promise<SponsorIntelResult> {
+    const videoId = parseVideoId(videoInput);
+    if (!videoId) {
+      throw new Error(`Invalid YouTube video ID or URL: "${videoInput}"`);
+    }
+    const settings = await getStoredSettings();
+    const hl = options.hl || settings.defaultHl || 'en';
+    const gl = options.gl || settings.defaultGl || 'US';
+
+    const cacheKey = `sponsors:v1:${videoId}:${hl}:${gl}`;
+    if (!options.forceRefresh) {
+      const cached = await getCached<SponsorIntelResult>(cacheKey);
+      if (cached) return cached;
+    }
+
+    const [segments, detail] = await Promise.all([
+      fetchSponsorBlockSegments(videoId),
+      this.getVideoDetail(videoId, { includeTranscript: true, hl, gl }).catch(
+        () => null,
+      ),
+    ]);
+
+    const result = analyzeSponsorIntelligence({
+      videoId,
+      segments,
+      description: detail?.enriched.video.description ?? null,
+      transcriptSegments: detail?.transcript.segments ?? [],
+      durationSeconds: detail?.enriched.video.durationSeconds,
+    });
+    await setCached(cacheKey, result, TRANSCRIPT_CACHE_TTL_MS);
+    return result;
   }
 }
 
