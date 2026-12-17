@@ -1,5 +1,13 @@
-import { creditWorkspace, getWorkspace } from './billing.js';
-import { verifyHmacSha256Signature } from './crypto.js';
+import { isCloudMode } from '../config/runtime.js';
+import {
+  creditWorkspace,
+  getWorkspace,
+  setWorkspaceProStatus,
+} from './billing.js';
+import {
+  verifyHmacSha256Signature,
+  verifyPolarStandardWebhook,
+} from './crypto.js';
 
 export interface BillingWebhookResult {
   ok: boolean;
@@ -11,10 +19,20 @@ export interface BillingWebhookResult {
   error?: string;
 }
 
+const PACK_CREDIT_MICROS: Record<string, number> = {
+  pack_5: 5_000_000,
+  pack_20: 20_000_000,
+  pack_50: 50_000_000,
+};
+
 export async function processBillingWebhook(input: {
   rawBody: string;
-  signatureHeader: string | null | undefined;
+  signatureHeader?: string | null;
+  webhookId?: string | null;
+  webhookTimestamp?: string | null;
+  customHmacHeader?: string | null;
   webhookSecret?: string;
+  nowMs?: number;
 }): Promise<BillingWebhookResult> {
   const secret =
     input.webhookSecret?.trim() ||
@@ -29,9 +47,32 @@ export async function processBillingWebhook(input: {
     };
   }
 
-  if (
-    !verifyHmacSha256Signature(input.rawBody, input.signatureHeader, secret)
-  ) {
+  const hasStandardHeaders = Boolean(
+    input.webhookId?.trim() ||
+      input.webhookTimestamp?.trim() ||
+      input.signatureHeader?.trim().startsWith('v1,'),
+  );
+  const useStandardWebhook =
+    hasStandardHeaders || (isCloudMode() && !input.customHmacHeader?.trim());
+
+  const valid = useStandardWebhook
+    ? verifyPolarStandardWebhook({
+        rawBody: input.rawBody,
+        headers: {
+          webhookId: input.webhookId,
+          webhookTimestamp: input.webhookTimestamp,
+          webhookSignature: input.signatureHeader,
+        },
+        secret,
+        nowMs: input.nowMs,
+      })
+    : verifyHmacSha256Signature(
+        input.rawBody,
+        input.customHmacHeader || input.signatureHeader,
+        secret,
+      );
+
+  if (!valid) {
     return {
       ok: false,
       status: 401,
@@ -61,6 +102,57 @@ export async function processBillingWebhook(input: {
     metadata.workspaceId || data.workspaceId || payload.workspaceId || 'default',
   );
 
+  if (
+    eventType === 'subscription.active' ||
+    eventType === 'subscription.updated'
+  ) {
+    const subStatus = String(data.status ?? '').toLowerCase();
+    if (subStatus === 'canceled' || subStatus === 'revoked') {
+      const updated = await setWorkspaceProStatus(workspaceId, null);
+      return {
+        ok: true,
+        status: 200,
+        duplicate: false,
+        workspaceId: updated.id,
+        creditedMicros: 0,
+        balanceMicros: updated.balanceMicros,
+      };
+    }
+
+    const rawEnd =
+      data.current_period_end ??
+      data.currentPeriodEnd ??
+      payload.current_period_end;
+    const parsedEnd =
+      typeof rawEnd === 'string' && !Number.isNaN(Date.parse(rawEnd))
+        ? rawEnd
+        : new Date(Date.now() + 30 * 86_400_000).toISOString();
+    const updated = await setWorkspaceProStatus(workspaceId, parsedEnd);
+    return {
+      ok: true,
+      status: 200,
+      duplicate: false,
+      workspaceId: updated.id,
+      creditedMicros: 0,
+      balanceMicros: updated.balanceMicros,
+    };
+  }
+
+  if (
+    eventType === 'subscription.canceled' ||
+    eventType === 'subscription.revoked'
+  ) {
+    const updated = await setWorkspaceProStatus(workspaceId, null);
+    return {
+      ok: true,
+      status: 200,
+      duplicate: false,
+      workspaceId: updated.id,
+      creditedMicros: 0,
+      balanceMicros: updated.balanceMicros,
+    };
+  }
+
   // Ignore non-credit lifecycle events cleanly
   if (
     eventType &&
@@ -77,8 +169,23 @@ export async function processBillingWebhook(input: {
     };
   }
 
+  const packId = typeof metadata.packId === 'string' ? metadata.packId : '';
+  if (packId === 'pro_monthly') {
+    const ws = await getWorkspace(workspaceId);
+    return {
+      ok: true,
+      status: 200,
+      duplicate: false,
+      workspaceId: ws.id,
+      creditedMicros: 0,
+      balanceMicros: ws.balanceMicros,
+    };
+  }
+
   let amountMicros = 0;
-  if (typeof data.amountMicros === 'number') {
+  if (packId && packId in PACK_CREDIT_MICROS) {
+    amountMicros = PACK_CREDIT_MICROS[packId]!;
+  } else if (typeof data.amountMicros === 'number') {
     amountMicros = Math.round(data.amountMicros);
   } else if (typeof payload.amountMicros === 'number') {
     amountMicros = Math.round(payload.amountMicros);
@@ -100,7 +207,7 @@ export async function processBillingWebhook(input: {
   }
 
   const referenceId = String(
-    payload.id || data.id || data.order_id || '',
+    payload.id || data.id || data.order_id || input.webhookId || '',
   ).trim();
   const effectiveRef = referenceId ? `webhook:${referenceId}` : null;
 
