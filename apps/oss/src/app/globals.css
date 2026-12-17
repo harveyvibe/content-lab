@@ -1,0 +1,28 @@
+@import "tailwindcss";
+@source "../../../../packages/ui/src";
+@import "@content-lab/ui/styles/tokens.css";
+@import "@content-lab/ui/styles/dark.css";
+
+body {
+  background-color: var(--cl-canvas);
+  color: var(--cl-ink);
+  font-family: var(--font-sans);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--cl-canvas);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--cl-border);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--cl-border-strong);
+}

@@ -2,10 +2,10 @@
   <img src="assets/icon.svg" width="72" height="72" alt="Content Lab icon" />
   <h1>Content Lab</h1>
   <p>
-    <strong>Open-Core YouTube Outlier Finder, YPP Shield Pro &amp; Pay-Per-Call Creator Intelligence Gateway.</strong>
+    <strong>Open-Core YouTube Outlier Finder, 9-Signal YPP Shield, BYOK AI Packaging Studio &amp; Local MCP Server.</strong>
   </p>
   <p>
-    Discover breakout YouTube outliers, audit channel baselines &amp; YPP demonetization risks, research blue-ocean keywords, run BYOK AI packaging &amp; thumbnail vision audits, and connect Claude, Cursor, or any MCP client via MCP &amp; Creator Agent Skills.
+    Discover breakout YouTube outliers, audit channel baselines &amp; YPP demonetization risks, research blue-ocean keywords, run BYOK or local Ollama AI packaging &amp; thumbnail vision audits, and connect Claude, Cursor, or Codex via stdio MCP, CLI &amp; 7 Creator Agent Skills.
   </p>
   <p>
     <a href="LICENSE">
@@ -19,34 +19,29 @@
 
 ---
 
-## Open-Source Local vs. Hosted Cloud Mode
+## Open-Core Monorepo: OSS Local Dev Edition &amp; Hosted Creator SaaS
 
-Content Lab runs from a **single open-core monorepo** controlled at runtime by `CONTENT_LAB_CLOUD_MODE`:
+Content Lab uses a clean **Open-Core monorepo** with strict compile-time separation between the public Open-Source workbench and the hosted Creator SaaS:
 
-| Capability | Open-Source Local (`CONTENT_LAB_CLOUD_MODE=false`) | Hosted Cloud (`CONTENT_LAB_CLOUD_MODE=true`) |
-| :--- | :--- | :--- |
-| **Database** | Local SQLite | Remote **Turso / LibSQL**, zero local disk writes |
-| **Auth &amp; Tenancy** | Single local workspace, zero login required | **Better Auth** (Email/Password + Google OAuth) or API key, strict `workspace_id` isolation |
-| **Free Allowance** | **100% Free &amp; Unlimited** local execution | **1 lifetime YPP Channel Audit + 3 lifetime research trials** with IP-hash anti-farming guard |
-| **YouTube Transport** | Zero-Key Hybrid Engine (`youtubei.js` + RSS + Suggest) | Rotating `ProxyPool`, rotating `YOUTUBE_API_KEYS` pool &amp; Workspace YouTube BYOK Vault |
-| **AI Studio &amp; Settings** | `/settings` unlocked, local **Ollama** &amp; custom endpoints allowed | `/settings` redirects to `/console`, local Ollama disabled, AES-256-GCM BYOK Vault |
-| **Billing &amp; Quotas** | Local sandbox testing in `/console` | **Polar.sh** Checkout (`$5 / $20 / $50` credits &amp; **Creator Pro $15/mo**) + Standard Webhooks |
-| **Security Hardening** | Standard local safeguards | Unified `cloud-guard` metering, Upstash Redis / LibSQL rate limits, SSRF validator &amp; CSRF guard |
+| Edition | App &amp; Packages | Theme &amp; UX | Storage, Auth &amp; AI |
+| :--- | :--- | :--- | :--- |
+| **Open-Source Local Dev Edition** | `apps/oss` (`@content-lab/oss`) + `@content-lab/core`, `@content-lab/ui`, `@content-lab/mcp`, `@content-lab/cli` | **Crisp Dark Dev Workbench** — zero login, zero paywall, dedicated `/mcp` &amp; `/settings` pages | Local SQLite, Zero-Key YouTube Engine, BYOK AI + **Local Ollama**, stdio MCP, `clab` CLI &amp; 7 Skills |
+| **Hosted Creator SaaS** | `apps/saas` (`@content-lab/saas`) + `@content-lab/cloud`, `@content-lab/core`, `@content-lab/ui`, `@content-lab/mcp` | **Clean Light Creator SaaS** — landing page, 1-click sign-in, Creator Credits billing &amp; remote HTTP MCP | Multi-tenant remote DB, Better Auth, Polar Checkout, managed AI + optional BYOK Vault (configured via `.env.saas.example`) |
 
 ---
 
 ## Why Content Lab?
 
-| Capability | Paid Tools (vidIQ / 1of10 / YTOutlier) | Content Lab |
+| Capability | Paid Tools (vidIQ / 1of10 / YTOutlier) | Content Lab (`apps/oss`) |
 | :--- | :--- | :--- |
 | **Outlier Finder &amp; Multiplier** | Paid tier | **Zero-Key Hybrid Engine** — leave-one-out trimmed median, Long-form vs Shorts isolation, VPH &amp; `1 of 10` rank |
 | **Channel Breakdown &amp; Title Lift** | Paid tier | Interactive views vs baseline chart + automated title pattern lift analysis |
-| **YPP Shield Pro** | Paid niche checkers | 9-Signal Audit with visual thumbnail `dHash` similarity, Pre-Publish Flight Check, Batch Portfolio Monitor &amp; shareable `/audit/[slug]` reports |
+| **YPP Shield** | Paid niche checkers | 9-Signal Audit with visual thumbnail `dHash` similarity, Pre-Publish Flight Check (with local PNG/WebP/JPEG upload), Batch Portfolio Monitor &amp; shareable `/audit/[slug]` reports |
 | **Deep Video Intel** | Fragmented paid tools | Most Replayed retention peaks + transcript alignment, Comment Idea Miner, SponsorBlock + coupon extraction |
 | **Keyword Explorer &amp; Competition** | Credit/query limits | YouTube Autocomplete expansion + top-10 small-channel breakthrough scoring |
-| **Title / Thumbnail A/B Tracking** | Paid monitoring | Automatic workspace-scoped snapshots detect when rivals swap titles or thumbnails |
-| **AI Packaging &amp; Thumbnail Vision** | Marked-up AI credits | **BYOK ($0 Markup)** — OpenAI, Gemini, Anthropic Claude, OpenRouter, Local Ollama, or encrypted `/console` BYOK Vault |
-| **Remote HTTP MCP, CLI &amp; Gateway** | $69–$89/mo SaaS | Remote Streamable HTTP `/mcp` + `stdio` (15 tools), `@content-lab/cli` (`clab`), `/llms.txt`, `/catalog`, `/console` |
+| **Title / Thumbnail A/B Tracking** | Paid monitoring | Automatic SQLite snapshots detect when watched channels swap titles or thumbnails |
+| **AI Packaging &amp; Thumbnail Vision** | Marked-up AI credits | **BYOK &amp; Local Ollama ($0 Markup)** — Gemini, OpenAI, Anthropic Claude, OpenRouter, Ollama, or Custom OpenAI-compatible endpoints |
+| **MCP Server, CLI &amp; Agent Skills** | $69–$89/mo SaaS | Local stdio MCP (`@content-lab/mcp`), `clab` CLI (`@content-lab/cli`), and 7 portable Creator Agent Skills in `skills/` |
 
 ---
 
@@ -54,24 +49,27 @@ Content Lab runs from a **single open-core monorepo** controlled at runtime by `
 
 ```text
 content-lab/
-├── packages/
-│   ├── core/          # @content-lab/core — Hybrid YouTube Engine, Outlier/SEO/YPP Shield Pro,
-│   │                  # Retention Heatmap, Comment Miner, SponsorBlock Intel, Gateway Billing & Security
-│   ├── mcp/           # @content-lab/mcp — Shared stdio + Streamable HTTP MCP server (15 tools)
-│   ├── cli/           # @content-lab/cli — CLI (`clab` / `content-lab`) for local & remote gateway calls
-│   └── extension/     # Chrome/Edge/Brave MV3 overlay extension roadmap
 ├── apps/
-│   └── web/           # @content-lab/web — Next.js 16 Creator Studio, Better Auth,
-│                      # Tool Catalog, Developer Console, Remote MCP & Shareable Audit Reports
-├── skills/            # Portable Creator Agent Skills
-├── vercel.json        # Monorepo Vercel build configuration
-└── scripts/
-    └── smoke-test.ts  # Live end-to-end verification
+│   ├── oss/           # @content-lab/oss — Open-Source Local Dev Edition (Crisp Dark, SQLite, BYOK & Ollama, /mcp)
+│   └── saas/          # @content-lab/saas — Hosted Light-Theme Creator SaaS (Vercel deployment target)
+├── packages/
+│   ├── core/          # @content-lab/core — Pure OSS YouTube Engine, Outlier/SEO/YPP Shield, Retention, Comments, Sponsors, Tool Catalog
+│   ├── ui/            # @content-lab/ui — Theme-agnostic shared UI primitives & charts (light.css & dark.css tokens)
+│   ├── mcp/           # @content-lab/mcp — Stdio + injectable HTTP MCP server
+│   ├── cli/           # @content-lab/cli — Local & remote CLI (`clab`)
+│   ├── cloud/         # @content-lab/cloud — SaaS-only multi-tenant DB adapter, Better Auth, Polar billing, rate limits & proxy pool
+│   └── extension/     # Chrome/Edge/Brave MV3 overlay extension roadmap
+├── skills/            # 7 Portable Creator Agent Skills
+├── scripts/
+│   ├── check-oss-boundaries.mjs  # Automated OSS leak guardrail (0 cloud/billing traces in OSS targets)
+│   └── smoke-test.ts             # Live end-to-end verification
+├── .env.example       # Public local OSS configuration template
+└── vercel.json        # Hosted SaaS Vercel build configuration
 ```
 
 ---
 
-## Quick Start
+## Quick Start (Open-Source Local Dev Edition)
 
 ### Prerequisites
 - **Node.js `>= 20.11`**
@@ -87,55 +85,42 @@ npm install
 npm run dev
 ```
 
-Open **http://127.0.0.1:31300** in your browser. Override the bind address or port with `HOST` and `PORT`. A local SQLite database is created automatically on first run.
+`npm run dev` starts `@content-lab/oss` (`npm run dev:oss`). By default it binds to `HOST` (`127.0.0.1`) and `PORT` (`31300`), which you can override via `.env` (see [`.env.example`](.env.example)). A local SQLite database is created automatically on first run.
 
 ---
 
-## Deploying Hosted Cloud Mode to Vercel
+## Data Engine &amp; BYOK / Ollama Setup
 
-1. **Provision Infrastructure**:
-   - **Turso (LibSQL)**: Create a database and obtain `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`.
-   - **Polar.sh**: Create products for `$5`, `$20`, `$50` prepaid credit packs and **Creator Pro ($15/mo)**, configure a Standard Webhooks endpoint pointing to `https://<your-domain>/api/v1/billing/webhook`, and copy `CONTENT_LAB_WEBHOOK_SECRET`.
-   - **Upstash Redis** (optional): Create a Redis REST database (`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`) for distributed rate limiting; falls back to LibSQL if omitted.
-   - **Google OAuth** (optional): Create OAuth 2.0 Web credentials with callback `https://<your-domain>/api/auth/callback/google`.
-2. **Configure Environment Variables** (see [`.env.example`](.env.example)):
-   - `CONTENT_LAB_CLOUD_MODE=true`
-   - `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`
-   - `BETTER_AUTH_SECRET` (>= 32 chars), `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL`
-   - `CONTENT_LAB_VAULT_SECRET` (>= 32 chars), `CONTENT_LAB_TRIAL_IP_SALT`
-   - `POLAR_ACCESS_TOKEN`, `POLAR_PRODUCT_CREDIT_5`, `POLAR_PRODUCT_CREDIT_20`, `POLAR_PRODUCT_CREDIT_50`, `POLAR_PRODUCT_PRO_MONTHLY`, `CONTENT_LAB_WEBHOOK_SECRET`
-   - Optional anti-block pool: `CONTENT_LAB_PROXY_URLS`, `YOUTUBE_API_KEYS`
-   - Optional OAuth &amp; Redis: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`
-3. **Deploy**:
-   - Root [`vercel.json`](vercel.json) runs `npm ci` and `npm run build` and outputs `apps/web/.next`.
-
----
-
-## Data Modes &amp; BYOK Configuration
-
-### 1. YouTube Data Engine
-Content Lab runs **without any API key** using:
-- **YouTube InnerTube (`youtubei.js`)**: Channel feeds, Shorts, video search, full metadata, and timed transcripts.
-- **Public YouTube RSS**: Upgrades relative timestamps into exact ISO dates for velocity precision.
+### 1. Zero-Key YouTube Data Engine
+Content Lab runs out of the box **without any API key** using:
+- **YouTube InnerTube (`youtubei.js`)**: Channel feeds, Shorts, video search, full metadata, Most Replayed heatmaps, comments, and timed transcripts.
+- **Public YouTube RSS**: Upgrades relative timestamps into exact ISO dates for view velocity (VPH) precision.
 - **Google/YouTube Autocomplete**: Free keyword &amp; question expansion across regions.
 
-In **Local Mode**, configure a YouTube Data API v3 key in `/settings` or `.env`. In **Cloud Mode**, store a personal YouTube key in `/console` **BYOK Vault** or set `YOUTUBE_API_KEYS`.
+Optionally add a Google Cloud **YouTube Data API v3** key at `/settings` (or `YOUTUBE_API_KEY` in `.env`) to enable Hybrid enrichment with automatic fallback.
 
-### 2. AI Studio
-- **Local Mode (`/settings`)**: Google Gemini, OpenAI, Anthropic Claude, OpenRouter, **Ollama**, or Custom OpenAI-Compatible Endpoints.
-- **Cloud Mode (`/console` BYOK Vault)**: Encrypted AES-256-GCM workspace vault supporting `youtube`, `openai`, `anthropic`, `gemini`, `openrouter`, and HTTPS `custom` endpoints.
+### 2. AI Studio (BYOK &amp; Local Ollama)
+Configure your preferred AI provider interactively at `/settings` (stored locally in SQLite):
+- **Google Gemini**, **OpenAI**, **Anthropic Claude**, **OpenRouter**
+- **Ollama (100% Free Local)** or **Custom OpenAI-Compatible API** (vLLM / LM Studio)
 
 ---
 
-## MCP Server &amp; Creator Agent Skills
+## Local Stdio MCP Server, `clab` CLI &amp; Agent Skills
 
-Build the monorepo first:
+Build the workspace packages once:
 
 ```bash
-npm run build
+npm run build:packages
 ```
 
-Then add Content Lab to **Claude Desktop, Claude Code, Cursor, Codex, or any MCP client**:
+Then visit `/mcp` in the local app for copy-paste config with your exact local path, or run:
+
+```bash
+npm run cli -- mcp-config
+```
+
+Add Content Lab to **Claude Desktop, Claude Code, Cursor, Windsurf, or Codex**:
 
 ```json
 {
@@ -148,29 +133,18 @@ Then add Content Lab to **Claude Desktop, Claude Code, Cursor, Codex, or any MCP
 }
 ```
 
-### Exposed MCP Tools (15 Tools)
-1. `catalog_search` — Discover tools, live micro-USD prices, BYOK coverage &amp; telemetry
-2. `catalog_get_tool` — Inspect parameters, pricing &amp; sample payloads for any tool
-3. `search_niche_outliers` — 2-stage niche search + channel baseline hydration
-4. `analyze_channel_outliers` — Channel breakdown, baselines, 1-of-10 ranks &amp; title pattern lift
-5. `get_video_breakdown` — Metadata, outlier score, SEO audit, A/B snapshots &amp; transcript
-6. `research_keywords` — Autocomplete expansion + top-10 competition/opportunity scoring
-7. `get_video_retention_heatmap` — Most Replayed heatmap peaks correlated with transcript excerpts
-8. `mine_video_comments` — Unanswered questions, pain points, objections &amp; next-video idea clusters
-9. `get_video_sponsor_intel` — SponsorBlock ad segments, placement timing, brands &amp; promo codes
-10. `audit_channel_demonetization` — 9-signal YPP repetitive-content &amp; AI-slop demonetization risk audit
-11. `pre_publish_ypp_check` — Pre-publish draft title, thumbnail, script &amp; duration YPP flight check
-12. `audit_channel_portfolio` — Batch audit channels with Portfolio risk delta tracking
-13. `ai_analyze_outlier` — Run BYOK or metered AI analysis
-14. `manage_swipe_file` — List, save, or remove outlier inspiration scoped to your workspace
-15. `manage_watchlist` — Track competitor channels, refresh baselines &amp; inspect A/B swaps
+### Local `clab` CLI Examples
 
-### Remote HTTP MCP, `/llms.txt` &amp; CLI
-- **Remote Streamable HTTP MCP**: `<origin>/mcp`
-- **Agent Discovery**: `<origin>/llms.txt`, `<origin>/skill.md`, and `/catalog`
-- **CLI**: `npm run cli -- catalog list` or `npx @content-lab/cli audit @Fireship`
+```bash
+npm run cli -- catalog list
+npm run cli -- audit @Fireship
+npm run cli -- pre-publish @Fireship --title "I Built an MCP Server in 100 Seconds" --duration 480
+npm run cli -- heatmap <videoId>
+npm run cli -- comments <videoId> --limit 60
+npm run cli -- sponsors <videoId>
+```
 
-### Creator Agent Skills
+### 7 Portable Creator Agent Skills
 Copy the directories inside `skills/` into your MCP agent's skills folder:
 - [`skills/content-lab-gateway/SKILL.md`](skills/content-lab-gateway/SKILL.md)
 - [`skills/youtube-outlier-research/SKILL.md`](skills/youtube-outlier-research/SKILL.md)
@@ -185,10 +159,15 @@ Copy the directories inside `skills/` into your MCP agent's skills folder:
 ## Development &amp; Verification Scripts
 
 ```bash
-npm run test       # Run Vitest unit tests across core, mcp, and cli
-npm run typecheck  # TypeScript check across core, mcp, cli, and web
-npm run build      # Compile core, mcp, cli, and Next.js production web app
-npm run smoke      # Live integration check against YouTube + MCP stdio server
+npm run dev:oss        # Run Open-Source Local Dev Edition (apps/oss)
+npm run dev:saas       # Run Hosted Light-Theme Creator SaaS (apps/saas)
+npm run build:packages # Compile core, cloud, mcp, and cli packages
+npm run build:oss      # Build Open-Source Local Dev Edition
+npm run build:saas     # Build Hosted Creator SaaS
+npm run check:oss      # Verify 0 cloud/billing/auth boundary leaks in OSS targets
+npm run test           # Run Vitest unit suites + OSS boundary check
+npm run typecheck      # TypeScript checks across workspace packages
+npm run smoke          # Live integration check against YouTube + MCP stdio server
 ```
 
 ---
