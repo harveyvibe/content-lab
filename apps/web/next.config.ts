@@ -1,7 +1,7 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  allowedDevOrigins: ['content-lab.localhost', '*.content-lab.localhost', '*.localhost'],
+  allowedDevOrigins: ['*.localhost'],
   transpilePackages: ['@content-lab/core', '@content-lab/mcp'],
   serverExternalPackages: [
     '@libsql/client',

@@ -5,7 +5,7 @@ description: Discover Content Lab tools, check live pay-per-call micro-USD prici
 
 # Content Lab Pay-Per-Call Gateway Skill
 
-Content Lab acts as a vertical `treg.to`-style gateway for YouTube & Creator Intelligence: 1 token, 1 Remote MCP (`/mcp`), pay-per-call micro-USD pricing, **BYOK Free ("Your Key Always Wins")**, and **Miss = $0**.
+Content Lab provides a unified gateway for YouTube & Creator Intelligence: 1 token, 1 Remote MCP (`/mcp`), pay-per-call micro-USD pricing, **BYOK Free**, and **Miss = $0**.
 
 ## Agent Onboarding Protocol
 

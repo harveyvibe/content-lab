@@ -10,8 +10,8 @@ export function renderLlmsTxt(baseUrl: string): string {
 
   return `# Content Lab — Creator Intelligence & YPP Shield Gateway
 
-> Vertical treg.to for the YouTube & Creator Economy.
-> 1 Token. 1 Remote MCP. Pay-Per-Call (or 100% Free Local Open-Source + BYOK).
+> Pay-Per-Call Creator Intelligence & YPP Compliance Gateway for YouTube.
+> 1 Token. 1 Remote MCP. Free Local Open-Source + BYOK.
 
 ## Quick Agent Setup
 

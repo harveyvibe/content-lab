@@ -344,7 +344,7 @@ export default function PricingPage() {
             <ul className="mt-5 space-y-2.5 text-xs text-zinc-300">
               <li className="flex items-start gap-2">
                 <Server className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
-                <span>Local SQLite database (`data/content-lab.db`)</span>
+                <span>Local SQLite database</span>
               </li>
               <li className="flex items-start gap-2">
                 <Server className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />

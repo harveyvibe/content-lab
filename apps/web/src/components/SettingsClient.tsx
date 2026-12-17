@@ -100,7 +100,7 @@ export function SettingsClient({ mcpEntryPath }: { mcpEntryPath: string }) {
     text: string;
   } | null>(null);
   const [copiedMcp, setCopiedMcp] = useState(false);
-  const [origin, setOrigin] = useState('http://127.0.0.1:31300');
+  const [origin, setOrigin] = useState('');
 
   async function loadSettings() {
     setLoading(true);
@@ -263,7 +263,7 @@ export function SettingsClient({ mcpEntryPath }: { mcpEntryPath: string }) {
         },
         'content-lab-remote': {
           type: 'http',
-          url: `${origin}/mcp`,
+          url: origin ? `${origin}/mcp` : '/mcp',
           headers: {
             Authorization: 'Bearer YOUR_CONTENT_LAB_TOKEN',
           },

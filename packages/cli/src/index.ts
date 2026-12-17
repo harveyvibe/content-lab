@@ -147,7 +147,7 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
       const remote = (
         parsed.flags.remote ||
         process.env.CONTENT_LAB_API_URL ||
-        'http://content-lab.localhost'
+        'http://127.0.0.1:31300'
       )
         .trim()
         .replace(/\/+$/, '');

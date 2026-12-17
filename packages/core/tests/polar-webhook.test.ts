@@ -183,7 +183,7 @@ describe('gateway/polar webhooks & checkout', () => {
       packId: 'pack_5',
       workspaceId: 'ws_user_123',
       customerEmail: 'creator@example.com',
-      successUrl: 'https://contentlab.app/console?checkout=success',
+      successUrl: 'https://example.com/console?checkout=success',
       fetchFn: (async (_url, init) => {
         capturedBody = String(init?.body ?? '');
         return new Response(
