@@ -1,4 +1,6 @@
 import type { AiProviderId, StoredSettings } from '../types.js';
+import { isCloudMode } from '../config/runtime.js';
+import { assertSafeExternalUrl, safeFetchExternal } from '../security/ssrf.js';
 
 export interface AiCompletionRequest {
   provider: AiProviderId;
@@ -160,10 +162,18 @@ async function callOpenAiCompatible(
   const defaultBase =
     req.provider === 'openrouter'
       ? 'https://openrouter.ai/api/v1'
-      : 'https://api.openai.com/v1';
+      : req.provider === 'custom'
+        ? ''
+        : 'https://api.openai.com/v1';
   const baseUrl = (req.baseUrl || defaultBase).replace(/\/+$/, '');
   if (!baseUrl) {
     throw new Error(`Missing Base URL for ${req.provider} provider.`);
+  }
+  if (
+    isCloudMode() &&
+    (req.provider === 'custom' || (req.baseUrl && baseUrl !== defaultBase))
+  ) {
+    await assertSafeExternalUrl(baseUrl);
   }
   if (req.provider !== 'custom' && !req.apiKey) {
     throw new Error(`Missing API key for ${req.provider}. Configure it in Settings.`);
@@ -333,6 +343,9 @@ async function callOllama(
   req: AiCompletionRequest,
   signal: AbortSignal,
 ): Promise<AiCompletionResponse> {
+  if (isCloudMode()) {
+    throw new Error('Local Ollama is disabled in Cloud Mode.');
+  }
   const baseUrl = (req.baseUrl || 'http://127.0.0.1:11434').replace(/\/+$/, '');
   const message: Record<string, unknown> = {
     role: 'user',
@@ -379,6 +392,12 @@ async function callOllama(
 export async function testAiProvider(
   config: ResolvedAiConfig,
 ): Promise<{ ok: boolean; reply: string; provider: AiProviderId; model: string }> {
+  if (isCloudMode() && config.provider === 'ollama') {
+    throw new Error('Local Ollama is disabled in Cloud Mode.');
+  }
+  if (isCloudMode() && config.provider === 'custom') {
+    await assertSafeExternalUrl(config.baseUrl);
+  }
   const result = await runAiCompletion({
     provider: config.provider,
     model: config.model,
@@ -410,14 +429,16 @@ export async function fetchThumbnailAsBase64(
 
   for (const url of candidates) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      const { res, bodyBuffer } = await safeFetchExternal(url, {
+        maxBytes: 5 * 1024 * 1024,
+        timeoutMs: 8000,
+      });
       if (!res.ok) continue;
       const contentType = res.headers.get('content-type') || 'image/jpeg';
       if (!contentType.startsWith('image/')) continue;
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.byteLength < 1000) continue;
+      if (bodyBuffer.byteLength < 1000) continue;
       return {
-        base64: buf.toString('base64'),
+        base64: bodyBuffer.toString('base64'),
         mimeType: contentType.split(';')[0] || 'image/jpeg',
         urlUsed: url,
       };
