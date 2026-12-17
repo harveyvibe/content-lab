@@ -42,13 +42,13 @@ describe('@content-lab/cli', () => {
       'New Draft',
       '--duration',
       '420',
-      '--remote=http://content-lab.localhost',
+      '--remote=https://example.com',
     ]);
     expect(pre.command).toBe('pre_publish');
     expect(pre.positionals[0]).toBe('@Fireship');
     expect(pre.flags.title).toBe('New Draft');
     expect(pre.flags.duration).toBe(420);
-    expect(pre.flags.remote).toBe('http://content-lab.localhost');
+    expect(pre.flags.remote).toBe('https://example.com');
 
     const callCmd = parseCliArgs([
       'call',
@@ -87,7 +87,7 @@ describe('@content-lab/cli', () => {
 
     const out3: string[] = [];
     const code3 = await runCli(
-      ['mcp-config', '--remote', 'http://content-lab.localhost', '--token', 'clab_live_test'],
+      ['mcp-config', '--remote', 'https://example.com', '--token', 'clab_live_test'],
       {
         stdout: (t) => out3.push(t),
         stderr: (t) => out3.push(t),
@@ -98,7 +98,7 @@ describe('@content-lab/cli', () => {
       mcpServers: { 'content-lab': { url: string; headers: { Authorization: string } } };
     };
     expect(mcpCfg.mcpServers['content-lab'].url).toBe(
-      'http://content-lab.localhost/mcp',
+      'https://example.com/mcp',
     );
     expect(mcpCfg.mcpServers['content-lab'].headers.Authorization).toBe(
       'Bearer clab_live_test',

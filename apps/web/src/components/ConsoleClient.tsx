@@ -64,7 +64,7 @@ export function ConsoleClient() {
   const [authRequired, setAuthRequired] = useState(false);
   const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [origin, setOrigin] = useState('http://127.0.0.1:31300');
+  const [origin, setOrigin] = useState('');
 
   const [newKeyName, setNewKeyName] = useState('');
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
@@ -251,7 +251,7 @@ export function ConsoleClient() {
               API Keys, Micro-Credits & BYOK Vault
             </h1>
             <p className="mt-1 text-xs text-zinc-400">
-              Manage prepaid pay-per-call credits, daily spend caps, server-encrypted BYOK secrets, and API tokens for Remote MCP (<code className="text-indigo-300">{origin}/mcp</code>).
+              Manage prepaid pay-per-call credits, daily spend caps, server-encrypted BYOK secrets, and API tokens for Remote MCP (<code className="text-indigo-300">{origin ? `${origin}/mcp` : '/mcp'}</code>).
             </p>
           </div>
           <div className="rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-xs text-zinc-300">
@@ -593,7 +593,7 @@ export function ConsoleClient() {
             Gateway API Tokens (Remote MCP & REST)
           </div>
           <code className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-[11px] text-indigo-300">
-            claude mcp add --transport http content-lab {origin}/mcp
+            claude mcp add --transport http content-lab {origin ? `${origin}/mcp` : '<origin>/mcp'}
           </code>
         </div>
 
