@@ -1,0 +1,103 @@
+import Link from 'next/link';
+import { Lock } from 'lucide-react';
+
+export const dynamic = 'force-static';
+
+export default function PrivacyPage() {
+  return (
+    <div className="mx-auto max-w-3xl">
+      <article
+        className="rounded-3xl border border-cl-border bg-cl-surface p-6 sm:p-10"
+        style={{ boxShadow: 'var(--cl-card-shadow)' }}
+      >
+        <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
+          <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+          Privacy &amp; Security Policy
+        </div>
+        <h1 className="mt-3 text-2xl font-bold tracking-tight text-cl-ink sm:text-3xl">
+          Content Lab Privacy Policy
+        </h1>
+        <p className="mt-1.5 text-xs text-cl-ink-muted">
+          Effective Date: December 17, 2026
+        </p>
+
+        <div className="mt-7 space-y-6 text-sm leading-relaxed text-cl-ink-secondary">
+          <section>
+            <h2 className="text-base font-bold text-cl-ink">
+              1. Account &amp; Workspace Data
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed">
+              When you sign in via Google or Email &amp; Password, we store your
+              account identifier, email address, display name, and session
+              metadata. All workspace data—Saved Videos, Watchlist Channels,
+              Portfolio Monitors, AI Analyses, Audit Runs, and credit history—is
+              strictly isolated per workspace.
+            </p>
+          </section>
+
+          <section>
+            <h2 className="text-base font-bold text-cl-ink">
+              2. Encrypted Optional Provider Keys
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed">
+              Any optional third-party API keys saved under Account &rarr;
+              Developer API are encrypted server-side using{' '}
+              <strong>AES-256-GCM</strong> before storage. Encrypted secrets are
+              never returned in plaintext—only masked previews are displayed.
+            </p>
+          </section>
+
+          <section>
+            <h2 className="text-base font-bold text-cl-ink">
+              3. Salted IP Hashing for Anti-Abuse
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed">
+              To enforce fair rate limits and prevent free-starter account
+              farming, client IP addresses are converted into a one-way salted
+              SHA-256 hash. Raw IP addresses are not persisted in anti-abuse
+              tables.
+            </p>
+          </section>
+
+          <section>
+            <h2 className="text-base font-bold text-cl-ink">
+              4. Shared Reports &amp; Draft Thumbnails
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed">
+              Channel safety audits remain private to your workspace unless you
+              explicitly click <strong>Share Public Report</strong>, which
+              publishes a snapshot at a unique public link. Draft thumbnails
+              uploaded in Pre-Publish Flight Check are resized in your browser
+              and used strictly for visual similarity comparison.
+            </p>
+          </section>
+
+          <section>
+            <h2 className="text-base font-bold text-cl-ink">
+              5. Subprocessors &amp; Your Controls
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed">
+              Content Lab relies on Turso for database persistence, Polar.sh for
+              billing and subscriptions, Upstash Redis for rate limiting, and
+              Google OAuth when chosen for sign-in. You can delete saved items,
+              revoke tokens, or remove optional provider keys at any time inside
+              your Account settings.
+            </p>
+          </section>
+        </div>
+
+        <div className="mt-8 flex flex-wrap items-center gap-5 border-t border-cl-border pt-5 text-xs font-medium text-cl-accent">
+          <Link href="/pricing" className="hover:underline">
+            Pricing
+          </Link>
+          <Link href="/terms" className="hover:underline">
+            Terms of Service
+          </Link>
+          <Link href="/account" className="hover:underline">
+            Account Settings
+          </Link>
+        </div>
+      </article>
+    </div>
+  );
+}
