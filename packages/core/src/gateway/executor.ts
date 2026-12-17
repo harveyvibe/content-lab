@@ -1,3 +1,4 @@
+import { isCloudMode } from '../config/runtime.js';
 import { ensureDbReady } from '../db/client.js';
 import {
   addWatchlistChannel,
@@ -8,6 +9,7 @@ import {
   listWatchlistChannels,
   removeSavedOutlier,
   removeWatchlistChannel,
+  saveAuditRun,
   saveOutlier,
 } from '../db/repo.js';
 import { formatMicroUsd } from '../format.js';
@@ -23,12 +25,16 @@ import { hybridYouTube } from '../youtube/hybrid.js';
 import { parseVideoId } from '../youtube/parser.js';
 import {
   authenticateGatewayApiKey,
-  chargeWorkspaceToolCall,
+  commitWorkspaceCreditLedger,
   DEFAULT_WORKSPACE_ID,
   ensureWorkspace,
   findMatchingVaultByok,
+  getDecryptedByokSecret,
   getTodaySpendMicros,
   recordToolCallLog,
+  refundWorkspaceReservation,
+  reserveWorkspaceExecution,
+  type ReservedExecutionHandle,
 } from './billing.js';
 import { getCatalogTool } from './catalog.js';
 
@@ -49,8 +55,11 @@ async function runDefaultToolHandler(
   toolId: string,
   args: Record<string, unknown>,
   vaultByok: { provider: ByokVaultProvider; secret: string } | null,
+  workspaceId: string,
 ): Promise<{ data: unknown; isMiss?: boolean; cacheHit?: boolean }> {
   await ensureDbReady();
+  const youtubeApiKeyOverride =
+    (await getDecryptedByokSecret(workspaceId, 'youtube')) ?? undefined;
 
   switch (toolId) {
     case 'youtube.search_niche_outliers': {
@@ -58,6 +67,7 @@ async function runDefaultToolHandler(
         args as unknown as Parameters<
           typeof hybridYouTube.searchNicheOutliers
         >[0],
+        { youtubeApiKeyOverride, workspaceId },
       );
       return {
         data: {
@@ -95,6 +105,8 @@ async function runDefaultToolHandler(
         {
           limit: Number(args.limit ?? 25),
           includeShorts: Boolean(args.includeShorts),
+          youtubeApiKeyOverride,
+          workspaceId,
         },
       );
       return {
@@ -134,6 +146,8 @@ async function runDefaultToolHandler(
       const includeTranscript = args.includeTranscript !== false;
       const detail = await hybridYouTube.getVideoDetail(String(args.video), {
         includeTranscript,
+        youtubeApiKeyOverride,
+        workspaceId,
       });
       return {
         data: {
@@ -161,6 +175,8 @@ async function runDefaultToolHandler(
         gl: typeof args.gl === 'string' ? args.gl : undefined,
         expandQuestions: args.expandQuestions !== false,
         analyzeCompetition: args.analyzeCompetition !== false,
+        youtubeApiKeyOverride,
+        workspaceId,
       });
       return {
         data: {
@@ -195,6 +211,8 @@ async function runDefaultToolHandler(
     case 'youtube.retention_heatmap': {
       const heatmap = await hybridYouTube.getVideoHeatmap(String(args.video), {
         forceRefresh: Boolean(args.forceRefresh),
+        youtubeApiKeyOverride,
+        workspaceId,
       });
       return {
         data: heatmap,
@@ -207,6 +225,8 @@ async function runDefaultToolHandler(
         limit: Number(args.limit ?? 60),
         sortBy:
           args.sortBy === 'NEWEST_FIRST' ? 'NEWEST_FIRST' : 'TOP_COMMENTS',
+        youtubeApiKeyOverride,
+        workspaceId,
       });
       return {
         data: mined,
@@ -217,7 +237,11 @@ async function runDefaultToolHandler(
     case 'youtube.sponsor_intel': {
       const sponsorIntel = await hybridYouTube.getVideoSponsorIntel(
         String(args.video),
-        { forceRefresh: Boolean(args.forceRefresh) },
+        {
+          forceRefresh: Boolean(args.forceRefresh),
+          youtubeApiKeyOverride,
+          workspaceId,
+        },
       );
       return { data: sponsorIntel };
     }
@@ -229,27 +253,35 @@ async function runDefaultToolHandler(
           includeThumbnails: args.includeThumbnails !== false,
           includeTranscripts: args.includeTranscripts !== false,
           includeAiReview: Boolean(args.includeAiReview),
+          youtubeApiKeyOverride,
+          workspaceId,
         },
       );
-      return { data: audit };
+      const run = await saveAuditRun(audit, workspaceId);
+      return { data: { ...audit, auditRunId: run.id } };
     }
 
     case 'ypp.pre_publish_check': {
-      const check = await hybridYouTube.runPrePublishCheck({
-        channel: String(args.channel),
-        title: String(args.title),
-        script: typeof args.script === 'string' ? args.script : undefined,
-        durationSeconds:
-          typeof args.durationSeconds === 'number'
-            ? args.durationSeconds
-            : undefined,
-        thumbnailUrl:
-          typeof args.thumbnailUrl === 'string' ? args.thumbnailUrl : undefined,
-        thumbnailBase64:
-          typeof args.thumbnailBase64 === 'string'
-            ? args.thumbnailBase64
-            : undefined,
-      });
+      const check = await hybridYouTube.runPrePublishCheck(
+        {
+          channel: String(args.channel),
+          title: String(args.title),
+          script: typeof args.script === 'string' ? args.script : undefined,
+          durationSeconds:
+            typeof args.durationSeconds === 'number'
+              ? args.durationSeconds
+              : undefined,
+          thumbnailUrl:
+            typeof args.thumbnailUrl === 'string'
+              ? args.thumbnailUrl
+              : undefined,
+          thumbnailBase64:
+            typeof args.thumbnailBase64 === 'string'
+              ? args.thumbnailBase64
+              : undefined,
+        },
+        { youtubeApiKeyOverride, workspaceId },
+      );
       return { data: check };
     }
 
@@ -258,9 +290,11 @@ async function runDefaultToolHandler(
         ? args.channels.map(String)
         : [];
       const batch = await hybridYouTube.auditChannelPortfolio(channels, {
+        workspaceId,
         includeThumbnails: args.includeThumbnails !== false,
         includeTranscripts: Boolean(args.includeTranscripts),
         persistToPortfolio: args.persistToPortfolio !== false,
+        youtubeApiKeyOverride,
       });
       return {
         data: batch,
@@ -286,6 +320,8 @@ async function runDefaultToolHandler(
         userNiche:
           typeof args.userNiche === 'string' ? args.userNiche : undefined,
         forceRefresh: Boolean(args.forceRefresh),
+        youtubeApiKeyOverride,
+        workspaceId,
         ...aiOverride,
       });
       return { data: analysis };
@@ -294,7 +330,7 @@ async function runDefaultToolHandler(
     case 'workspace.manage_swipe_file': {
       const action = String(args.action);
       if (action === 'list') {
-        return { data: { items: await listSavedOutliers() } };
+        return { data: { items: await listSavedOutliers(workspaceId) } };
       }
       if (!args.videoId || typeof args.videoId !== 'string') {
         throw new Error('videoId is required for save/remove actions.');
@@ -303,14 +339,17 @@ async function runDefaultToolHandler(
       if (!id) throw new Error(`Invalid videoId: ${args.videoId}`);
 
       if (action === 'remove') {
-        const removed = await removeSavedOutlier(id);
+        const removed = await removeSavedOutlier(id, workspaceId);
         return { data: { removed, videoId: id } };
       }
 
       const detail = await hybridYouTube.getVideoDetail(id, {
         includeTranscript: false,
+        youtubeApiKeyOverride,
+        workspaceId,
       });
       const saved = await saveOutlier({
+        workspaceId,
         videoId: detail.enriched.video.id,
         channelId: detail.enriched.video.channelId,
         outlierScore: detail.enriched.outlier.outlierScore,
@@ -323,14 +362,17 @@ async function runDefaultToolHandler(
     case 'workspace.manage_watchlist': {
       const action = String(args.action);
       if (action === 'list') {
-        const channels = await listWatchlistChannels();
+        const channels = await listWatchlistChannels(workspaceId);
         const recentChanges = await listRecentPackagingChanges(
           channels.map((c) => c.channelId),
         );
         return { data: { channels, recentChanges } };
       }
       if (action === 'refresh') {
-        const refreshed = await hybridYouTube.refreshWatchlist(1.5);
+        const refreshed = await hybridYouTube.refreshWatchlist(1.5, {
+          workspaceId,
+          youtubeApiKeyOverride,
+        });
         return { data: refreshed };
       }
       if (!args.channel || typeof args.channel !== 'string') {
@@ -339,15 +381,19 @@ async function runDefaultToolHandler(
       if (action === 'remove') {
         const resolved = await hybridYouTube.resolveChannelSummary(
           args.channel,
+          { youtubeApiKeyOverride, workspaceId },
         );
-        const removed = await removeWatchlistChannel(resolved.id);
+        const removed = await removeWatchlistChannel(resolved.id, workspaceId);
         return { data: { removed, channelId: resolved.id } };
       }
 
       const breakdown = await hybridYouTube.getChannelBreakdown(args.channel, {
         limit: 20,
+        youtubeApiKeyOverride,
+        workspaceId,
       });
       const added = await addWatchlistChannel({
+        workspaceId,
         channelId: breakdown.channel.id,
         handle: breakdown.channel.handle,
         title: breakdown.channel.title,
@@ -360,6 +406,22 @@ async function runDefaultToolHandler(
     default:
       throw new Error(`No handler registered for tool "${toolId}".`);
   }
+}
+
+function remainingCounts(workspace: GatewayWorkspaceRecord): {
+  freeAuditsRemaining: number;
+  freeTrialsRemaining: number;
+} {
+  return {
+    freeAuditsRemaining: Math.max(
+      0,
+      workspace.freeAuditsLimit - workspace.freeAuditsUsed,
+    ),
+    freeTrialsRemaining: Math.max(
+      0,
+      workspace.freeTrialsLimit - workspace.freeTrialsUsed,
+    ),
+  };
 }
 
 export async function executeGatewayTool(
@@ -386,12 +448,12 @@ export async function executeGatewayTool(
     };
   }
 
-  const cloudMode =
-    process.env.CONTENT_LAB_CLOUD_MODE === 'true' || Boolean(req.enforceBilling);
+  const cloudMode = isCloudMode();
+  const rawToken = req.authToken?.trim() || '';
+  const explicitWorkspaceId = req.workspaceId?.trim() || '';
 
   let workspace: GatewayWorkspaceRecord;
   let apiKeyId: string | null = null;
-  const rawToken = req.authToken?.trim() || '';
 
   if (rawToken) {
     const auth = await authenticateGatewayApiKey(rawToken);
@@ -405,7 +467,9 @@ export async function executeGatewayTool(
     }
     workspace = auth.workspace;
     apiKeyId = auth.apiKey.id;
-  } else if (cloudMode && tool.priceUsdMicros > 0) {
+  } else if (explicitWorkspaceId) {
+    workspace = await ensureWorkspace(explicitWorkspaceId);
+  } else if (cloudMode) {
     return {
       ok: false,
       status: 401,
@@ -414,8 +478,11 @@ export async function executeGatewayTool(
         'Authorization Bearer token is required in Cloud Gateway mode. Create one in /console.',
     };
   } else {
-    workspace = await ensureWorkspace(req.workspaceId || DEFAULT_WORKSPACE_ID);
+    workspace = await ensureWorkspace(DEFAULT_WORKSPACE_ID);
   }
+
+  const billingActive =
+    cloudMode || Boolean(req.enforceBilling) || Boolean(rawToken);
 
   const vaultByok =
     tool.byokFree && tool.byokProviders.length > 0
@@ -428,74 +495,78 @@ export async function executeGatewayTool(
     localSettingsByok = isAiProviderConfigured(stored);
   }
 
-  let plannedBillingMode: GatewayBillingMode;
-  if (tool.priceUsdMicros === 0) {
-    plannedBillingMode = 'free';
-  } else if (vaultByok || localSettingsByok) {
-    plannedBillingMode = 'byok_free';
-  } else if (!cloudMode && !rawToken) {
-    plannedBillingMode = 'local_free';
+  const watchlistAction =
+    tool.id === 'workspace.manage_watchlist'
+      ? String(parsed.data.action ?? '')
+      : '';
+  const isFreeAction =
+    tool.priceUsdMicros === 0 ||
+    (tool.id === 'workspace.manage_watchlist' && watchlistAction !== 'refresh');
+
+  let reservation: ReservedExecutionHandle;
+  if (!billingActive) {
+    const plannedMode: GatewayBillingMode = isFreeAction
+      ? 'free'
+      : vaultByok || localSettingsByok
+        ? 'byok_free'
+        : 'local_free';
+    reservation = {
+      billingMode: plannedMode,
+      costMicros: 0,
+      workspace,
+      toolId: tool.id,
+    };
   } else {
-    plannedBillingMode = 'credit_charged';
+    const reserved = await reserveWorkspaceExecution({
+      workspaceId: workspace.id,
+      toolId: tool.id,
+      priceUsdMicros: tool.priceUsdMicros,
+      byokFreeEligible: tool.byokFree,
+      hasVaultOrLocalByok: Boolean(vaultByok || localSettingsByok),
+      allowFreeQuota: true,
+      isFreeAction,
+    });
+    if (!reserved.ok) {
+      const latencyMs = Date.now() - startMs;
+      await recordToolCallLog({
+        workspaceId: workspace.id,
+        apiKeyId,
+        toolId: tool.id,
+        transport: req.transport,
+        status: 'denied',
+        billingMode: 'denied',
+        costMicros: 0,
+        latencyMs,
+        cacheHit: false,
+        errorMessage: reserved.code,
+      });
+      return {
+        ok: false,
+        status: reserved.status,
+        code: reserved.code,
+        error: reserved.error,
+      };
+    }
+    reservation = reserved.reservation;
+    workspace = reservation.workspace;
   }
 
   let todaySpendMicros = await getTodaySpendMicros(workspace.id);
-
-  if (plannedBillingMode === 'credit_charged') {
-    if (
-      todaySpendMicros + tool.priceUsdMicros >
-      workspace.dailySpendCapMicros
-    ) {
-      const latencyMs = Date.now() - startMs;
-      await recordToolCallLog({
-        workspaceId: workspace.id,
-        apiKeyId,
-        toolId: tool.id,
-        transport: req.transport,
-        status: 'denied',
-        billingMode: 'denied',
-        costMicros: 0,
-        latencyMs,
-        cacheHit: false,
-        errorMessage: 'Daily spend cap exceeded',
-      });
-      return {
-        ok: false,
-        status: 429,
-        code: 'DAILY_SPEND_CAP_EXCEEDED',
-        error: `Daily spend cap reached (${formatMicroUsd(todaySpendMicros)} / ${formatMicroUsd(workspace.dailySpendCapMicros)}). Adjust your cap in /console.`,
-      };
-    }
-
-    if (workspace.balanceMicros < tool.priceUsdMicros) {
-      const latencyMs = Date.now() - startMs;
-      await recordToolCallLog({
-        workspaceId: workspace.id,
-        apiKeyId,
-        toolId: tool.id,
-        transport: req.transport,
-        status: 'denied',
-        billingMode: 'denied',
-        costMicros: 0,
-        latencyMs,
-        cacheHit: false,
-        errorMessage: 'Insufficient credits',
-      });
-      return {
-        ok: false,
-        status: 402,
-        code: 'INSUFFICIENT_CREDITS',
-        error: `Insufficient credits: balance ${formatMicroUsd(workspace.balanceMicros)} < tool price ${formatMicroUsd(tool.priceUsdMicros)}. Top up in /console.`,
-      };
-    }
-  }
 
   let result: { data: unknown; isMiss?: boolean; cacheHit?: boolean };
   try {
     result = req.handlerOverride
       ? await req.handlerOverride(tool.id, parsed.data)
-      : await runDefaultToolHandler(tool.id, parsed.data, vaultByok);
+      : await runDefaultToolHandler(
+          tool.id,
+          parsed.data,
+          vaultByok,
+          workspace.id,
+        );
   } catch (err) {
+    if (billingActive) {
+      workspace = await refundWorkspaceReservation(reservation);
+    }
     const latencyMs = Date.now() - startMs;
     const message = err instanceof Error ? err.message : String(err);
     await recordToolCallLog({
@@ -526,14 +597,7 @@ export async function executeGatewayTool(
         balanceUsdDisplay: formatMicroUsd(workspace.balanceMicros),
         todaySpendMicros,
         dailySpendCapMicros: workspace.dailySpendCapMicros,
-        freeAuditsRemaining: Math.max(
-          0,
-          workspace.freeAuditsLimit - workspace.freeAuditsUsed,
-        ),
-        freeTrialsRemaining: Math.max(
-          0,
-          workspace.freeTrialsLimit - workspace.freeTrialsUsed,
-        ),
+        ...remainingCounts(workspace),
         latencyMs,
         cacheHit: false,
       },
@@ -544,6 +608,9 @@ export async function executeGatewayTool(
   const cacheHit = Boolean(result.cacheHit);
 
   if (result.isMiss) {
+    if (billingActive) {
+      workspace = await refundWorkspaceReservation(reservation);
+    }
     await recordToolCallLog({
       workspaceId: workspace.id,
       apiKeyId,
@@ -570,31 +637,23 @@ export async function executeGatewayTool(
         balanceUsdDisplay: formatMicroUsd(workspace.balanceMicros),
         todaySpendMicros,
         dailySpendCapMicros: workspace.dailySpendCapMicros,
-        freeAuditsRemaining: Math.max(
-          0,
-          workspace.freeAuditsLimit - workspace.freeAuditsUsed,
-        ),
-        freeTrialsRemaining: Math.max(
-          0,
-          workspace.freeTrialsLimit - workspace.freeTrialsUsed,
-        ),
+        ...remainingCounts(workspace),
         latencyMs,
         cacheHit,
       },
     };
   }
 
-  const actualCost =
-    plannedBillingMode === 'credit_charged' ? tool.priceUsdMicros : 0;
-
-  if (actualCost > 0) {
-    workspace = await chargeWorkspaceToolCall({
-      workspaceId: workspace.id,
-      costMicros: actualCost,
-      toolId: tool.id,
-      description: `Gateway call: ${tool.id}`,
-    });
-    todaySpendMicros += actualCost;
+  if (
+    billingActive &&
+    reservation.billingMode === 'credit_charged' &&
+    reservation.costMicros > 0
+  ) {
+    await commitWorkspaceCreditLedger(
+      reservation,
+      `Gateway call: ${tool.id}`,
+    );
+    todaySpendMicros += reservation.costMicros;
   }
 
   await recordToolCallLog({
@@ -603,8 +662,8 @@ export async function executeGatewayTool(
     toolId: tool.id,
     transport: req.transport,
     status: 'ok',
-    billingMode: plannedBillingMode,
-    costMicros: actualCost,
+    billingMode: reservation.billingMode,
+    costMicros: reservation.costMicros,
     latencyMs,
     cacheHit,
   });
@@ -617,21 +676,14 @@ export async function executeGatewayTool(
       toolId: tool.id,
       mcpName: tool.mcpName,
       workspaceId: workspace.id,
-      billingMode: plannedBillingMode,
-      costMicros: actualCost,
-      costUsdDisplay: formatMicroUsd(actualCost),
+      billingMode: reservation.billingMode,
+      costMicros: reservation.costMicros,
+      costUsdDisplay: formatMicroUsd(reservation.costMicros),
       balanceMicros: workspace.balanceMicros,
       balanceUsdDisplay: formatMicroUsd(workspace.balanceMicros),
       todaySpendMicros,
       dailySpendCapMicros: workspace.dailySpendCapMicros,
-      freeAuditsRemaining: Math.max(
-        0,
-        workspace.freeAuditsLimit - workspace.freeAuditsUsed,
-      ),
-      freeTrialsRemaining: Math.max(
-        0,
-        workspace.freeTrialsLimit - workspace.freeTrialsUsed,
-      ),
+      ...remainingCounts(workspace),
       latencyMs,
       cacheHit,
     },
