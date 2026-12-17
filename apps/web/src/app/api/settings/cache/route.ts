@@ -1,9 +1,15 @@
 import { NextResponse } from 'next/server';
-import { clearCache, getCacheStats } from '@content-lab/core';
+import { clearCache, getCacheStats, isCloudMode } from '@content-lab/core';
 
 export const dynamic = 'force-dynamic';
 
+const CLOUD_DISABLED_ERROR =
+  'Local settings are disabled in Cloud Mode. Manage BYOK keys in /console.';
+
 export async function DELETE() {
+  if (isCloudMode()) {
+    return NextResponse.json({ error: CLOUD_DISABLED_ERROR }, { status: 403 });
+  }
   try {
     await clearCache();
     const stats = await getCacheStats();

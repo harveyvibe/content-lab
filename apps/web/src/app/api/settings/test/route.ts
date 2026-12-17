@@ -2,12 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import {
   getStoredSettings,
+  isCloudMode,
   resolveAiConfig,
   testAiProvider,
   testYouTubeApiKey,
 } from '@content-lab/core';
 
 export const dynamic = 'force-dynamic';
+
+const CLOUD_DISABLED_ERROR =
+  'Local settings are disabled in Cloud Mode. Manage BYOK keys in /console.';
 
 const testSchema = z.discriminatedUnion('target', [
   z.object({
@@ -26,6 +30,9 @@ const testSchema = z.discriminatedUnion('target', [
 ]);
 
 export async function POST(req: NextRequest) {
+  if (isCloudMode()) {
+    return NextResponse.json({ error: CLOUD_DISABLED_ERROR }, { status: 403 });
+  }
   try {
     const parsed = testSchema.safeParse(await req.json());
     if (!parsed.success) {
