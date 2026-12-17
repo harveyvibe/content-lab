@@ -23,7 +23,6 @@ Use this workflow when a creator asks whether their channel—or a niche/competi
 
 1. **Run the 9-Signal Audit**
    - Call `audit_channel_demonetization` with the target `channel` (`includeThumbnails: true`, `includeTranscripts: true`).
-   - If auditing the user's own channel, ask the 5 quick production workflow questions (`voiceSource`, `humanPresence`, `scriptProcess`, `visualVariety`, `footageOriginality`) or run the public check first and refine with the quiz.
    - Pass `includeAiReview: true` if the user wants a BYOK AI YPP-reviewer critique.
 2. **Pre-Publish Flight Check (Before Uploading)**
    - Before releasing a new video, call `pre_publish_ypp_check` with `channel`, draft `title`, optional `script`, `durationSeconds`, and `thumbnailUrl` to verify visual/title/script/cadence differentiation against the channel's recent catalog.

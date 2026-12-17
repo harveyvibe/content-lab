@@ -3,7 +3,6 @@ import type {
   DemonetizationAiReview,
   DemonetizationAuditResult,
   DemonetizationProtectiveMove,
-  DemonetizationQuizInput,
   DemonetizationSignalId,
   DemonetizationSignalResult,
   DemonetizationVerdict,
@@ -19,7 +18,6 @@ export interface EvaluateDemonetizationInput {
   videos: VideoRecord[];
   thumbnailAnalysis: ThumbnailSimilaritySummary;
   transcripts: Array<{ videoId: string; transcript: TranscriptResult }>;
-  quiz?: DemonetizationQuizInput;
   now?: Date;
 }
 
@@ -259,15 +257,6 @@ export function evaluateDemonetizationRisk(
     0,
     25,
   );
-  const quiz = input.quiz;
-  const quizProvided = Boolean(
-    quiz &&
-      (quiz.voiceSource ||
-        quiz.humanPresence ||
-        quiz.scriptProcess ||
-        quiz.visualVariety ||
-        quiz.footageOriginality),
-  );
 
   const signals: DemonetizationSignalResult[] = [];
 
@@ -291,12 +280,6 @@ export function evaluateDemonetizationRisk(
       evidence = `Analyzed ${input.thumbnailAnalysis.sampledCount} thumbnails across ${input.thumbnailAnalysis.comparedCount} pairs: avg similarity ${pct}%, high-similarity pairs: ${input.thumbnailAnalysis.highSimilarityPairsCount}.`;
     }
 
-    if (quiz?.visualVariety === 'single_template_ai') {
-      score = clampScore(sim !== null ? score * 0.6 + 90 * 0.4 : 88);
-    } else if (quiz?.visualVariety === 'mixed_original_styles') {
-      score = clampScore(sim !== null ? score * 0.7 + 12 * 0.3 : 15);
-    }
-
     const finalScore = clampScore(score);
     signals.push({
       id: 'repetitive_thumbnails',
@@ -308,7 +291,7 @@ export function evaluateDemonetizationRisk(
       evidence,
       recommendation:
         'Vary focal subjects, color contrast, fonts, and visual composition across consecutive uploads so thumbnails do not read as an automated template.',
-      dataSource: quiz?.visualVariety ? 'hybrid' : 'automated',
+      dataSource: 'automated',
     });
   }
 
@@ -507,18 +490,6 @@ export function evaluateDemonetizationRisk(
       evidence = `Sampled ${availableTranscripts.length} transcripts: opening-50-word overlap is ${Math.round(avgOpenerSim * 100)}% with ${boilerplateHits} boilerplate intros.`;
     }
 
-    if (quiz?.scriptProcess === 'one_shot_ai') {
-      autoScore =
-        availableTranscripts.length >= 2
-          ? autoScore * 0.55 + 90 * 0.45
-          : 85;
-    } else if (quiz?.scriptProcess === 'human_or_deep_edit') {
-      autoScore =
-        availableTranscripts.length >= 2
-          ? autoScore * 0.65 + 10 * 0.35
-          : 15;
-    }
-
     const clamped = clampScore(autoScore);
     signals.push({
       id: 'repetitive_scripts',
@@ -530,12 +501,7 @@ export function evaluateDemonetizationRisk(
       evidence,
       recommendation:
         'Vary your opening hooks and narrative frameworks across videos instead of reusing identical intro templates or one-shot AI prompts.',
-      dataSource:
-        quiz?.scriptProcess && availableTranscripts.length >= 2
-          ? 'hybrid'
-          : quiz?.scriptProcess
-            ? 'quiz'
-            : 'automated',
+      dataSource: 'automated',
     });
   }
 
@@ -569,14 +535,6 @@ export function evaluateDemonetizationRisk(
       evidence = `Across ${availableTranscripts.length} transcripts, detected ${opinionHits} first-person opinion markers and ${clicheHits} generic AI phrasing clichés.`;
     }
 
-    if (quiz?.scriptProcess === 'one_shot_ai') {
-      score = score * 0.5 + 88 * 0.5;
-    } else if (quiz?.scriptProcess === 'ai_with_community_opinions') {
-      score = score * 0.6 + 28 * 0.4;
-    } else if (quiz?.scriptProcess === 'human_or_deep_edit') {
-      score = score * 0.6 + 12 * 0.4;
-    }
-
     const clamped = clampScore(score);
     signals.push({
       id: 'lack_of_opinion',
@@ -588,12 +546,7 @@ export function evaluateDemonetizationRisk(
       evidence,
       recommendation:
         'Anchor scripts around a distinct point of view, community debates (Reddit/comments), and specific critiques rather than neutral Wikipedia-style summaries.',
-      dataSource:
-        quiz?.scriptProcess && availableTranscripts.length >= 1
-          ? 'hybrid'
-          : quiz?.scriptProcess
-            ? 'quiz'
-            : 'automated',
+      dataSource: 'automated',
     });
   }
 
@@ -659,13 +612,6 @@ export function evaluateDemonetizationRisk(
       issues.push('generic keyword-stuffed channel name');
     }
 
-    if (quiz?.humanPresence === 'none') {
-      risk = risk * 0.55 + 80 * 0.45;
-      issues.push('no recurring character/host persona');
-    } else if (quiz?.humanPresence === 'on_camera_or_cameo') {
-      risk = risk * 0.65 + 10 * 0.35;
-    }
-
     const clamped = clampScore(risk);
     signals.push({
       id: 'weak_brand_identity',
@@ -681,77 +627,28 @@ export function evaluateDemonetizationRisk(
           : `Detected brand weaknesses: ${issues.join(', ')}.`,
       recommendation:
         'Build a recognizable host persona, character/mascot, custom channel banner, and clear editorial voice in your channel description.',
-      dataSource: quiz?.humanPresence ? 'hybrid' : 'automated',
+      dataSource: 'automated',
     });
   }
 
   // 9. Stock AI Voice & Zero Human Presence (weight 7)
   {
-    let score = 35;
-    let metric = 'Public estimate';
-    let evidence =
-      'Estimated from public script/brand signals — complete the 5-question Self-Check Quiz for full accuracy.';
-    let dataSource: DemonetizationSignalResult['dataSource'] = 'automated';
-
-    if (quiz && (quiz.voiceSource || quiz.humanPresence || quiz.footageOriginality)) {
-      dataSource = 'quiz';
-      let qScore = 20;
-      const notes: string[] = [];
-
-      if (quiz.voiceSource === 'stock_ai') {
-        qScore += 35;
-        notes.push('stock/unprocessed AI voice');
-      } else if (quiz.voiceSource === 'custom_edited_ai') {
-        qScore += 14;
-        notes.push('custom/silence-edited AI voice');
-      } else if (quiz.voiceSource === 'human') {
-        qScore -= 10;
-        notes.push('human narrator');
-      }
-
-      if (quiz.humanPresence === 'none') {
-        qScore += 30;
-        notes.push('zero human/character cameo');
-      } else if (quiz.humanPresence === 'brand_character') {
-        qScore += 5;
-        notes.push('brand character');
-      } else if (quiz.humanPresence === 'on_camera_or_cameo') {
-        qScore -= 12;
-        notes.push('human cameo');
-      }
-
-      if (quiz.footageOriginality === 'reused_clips') {
-        qScore += 25;
-        notes.push('reused/untransformed clips');
-      } else if (quiz.footageOriginality === 'original') {
-        qScore -= 8;
-        notes.push('original footage');
-      }
-
-      score = qScore;
-      metric = notes.join(' · ') || 'Quiz completed';
-      evidence = `Self-reported workflow: ${notes.join(', ')}.`;
-    } else {
-      // Infer cautiously from signal 6 & signal 8 when running competitor-only audit
-      const opinionRisk =
-        signals.find((s) => s.id === 'lack_of_opinion')?.riskScore ?? 35;
-      const brandRisk =
-        signals.find((s) => s.id === 'weak_brand_identity')?.riskScore ?? 30;
-      score = opinionRisk * 0.55 + brandRisk * 0.45;
-    }
-
-    const clamped = clampScore(score);
+    const opinionRisk =
+      signals.find((s) => s.id === 'lack_of_opinion')?.riskScore ?? 35;
+    const brandRisk =
+      signals.find((s) => s.id === 'weak_brand_identity')?.riskScore ?? 30;
+    const clamped = clampScore(opinionRisk * 0.55 + brandRisk * 0.45);
     signals.push({
       id: 'ai_voice_human_presence',
       name: 'Stock AI Voice & Human Presence',
       status: statusFromScore(clamped),
       riskScore: clamped,
       weight: 7,
-      metricValue: metric,
-      evidence,
+      metricValue: 'Public estimate',
+      evidence: `Inferred from public script tone risk (${opinionRisk}/100) and channel brand identity risk (${brandRisk}/100).`,
       recommendation:
         'Use a real human voice (or custom voice with synthetic silence pauses trimmed) and include brief human cameos or a consistent on-screen character.',
-      dataSource,
+      dataSource: 'automated',
     });
   }
 
@@ -797,7 +694,6 @@ export function evaluateDemonetizationRisk(
       title: v.title,
       thumbnailUrl: v.thumbnailUrl,
     })),
-    quizProvided,
     disclaimer:
       'Heuristic risk analysis based on public YouTube Partner Program repetitive/inauthentic content signals — not an official YouTube decision.',
     aiDeepReview: null,

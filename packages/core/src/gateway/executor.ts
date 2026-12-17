@@ -223,45 +223,9 @@ async function runDefaultToolHandler(
     }
 
     case 'ypp.audit_channel': {
-      const quiz =
-        args.voiceSource ||
-        args.humanPresence ||
-        args.scriptProcess ||
-        args.visualVariety ||
-        args.footageOriginality
-          ? {
-              voiceSource: args.voiceSource as
-                | 'human'
-                | 'custom_edited_ai'
-                | 'stock_ai'
-                | undefined,
-              humanPresence: args.humanPresence as
-                | 'on_camera_or_cameo'
-                | 'brand_character'
-                | 'none'
-                | undefined,
-              scriptProcess: args.scriptProcess as
-                | 'human_or_deep_edit'
-                | 'ai_with_community_opinions'
-                | 'one_shot_ai'
-                | undefined,
-              visualVariety: args.visualVariety as
-                | 'mixed_original_styles'
-                | 'semi_varied_stock'
-                | 'single_template_ai'
-                | undefined,
-              footageOriginality: args.footageOriginality as
-                | 'original'
-                | 'transformative_licensed'
-                | 'reused_clips'
-                | undefined,
-            }
-          : undefined;
-
       const audit = await hybridYouTube.auditChannelDemonetization(
         String(args.channel),
         {
-          quiz,
           includeThumbnails: args.includeThumbnails !== false,
           includeTranscripts: args.includeTranscripts !== false,
           includeAiReview: Boolean(args.includeAiReview),

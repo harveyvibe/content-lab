@@ -419,23 +419,6 @@ export type DemonetizationSignalId =
   | 'weak_brand_identity'
   | 'ai_voice_human_presence';
 
-export interface DemonetizationQuizInput {
-  voiceSource?: 'human' | 'custom_edited_ai' | 'stock_ai';
-  humanPresence?: 'on_camera_or_cameo' | 'brand_character' | 'none';
-  scriptProcess?:
-    | 'human_or_deep_edit'
-    | 'ai_with_community_opinions'
-    | 'one_shot_ai';
-  visualVariety?:
-    | 'mixed_original_styles'
-    | 'semi_varied_stock'
-    | 'single_template_ai';
-  footageOriginality?:
-    | 'original'
-    | 'transformative_licensed'
-    | 'reused_clips';
-}
-
 export interface DemonetizationSignalResult {
   id: DemonetizationSignalId;
   name: string;
@@ -445,7 +428,7 @@ export interface DemonetizationSignalResult {
   metricValue: string;
   evidence: string;
   recommendation: string;
-  dataSource: 'automated' | 'quiz' | 'hybrid';
+  dataSource: 'automated';
 }
 
 export interface DemonetizationProtectiveMove {
@@ -480,7 +463,6 @@ export interface DemonetizationAuditResult {
     title: string;
     thumbnailUrl: string;
   }>;
-  quizProvided: boolean;
   disclaimer: string;
   aiDeepReview: DemonetizationAiReview | null;
   auditedAt: string;
