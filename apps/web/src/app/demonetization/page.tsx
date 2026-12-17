@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
@@ -10,6 +10,7 @@ import {
   Copy,
   ExternalLink,
   FolderKanban,
+  ImagePlus,
   Loader2,
   PlaneTakeoff,
   Plus,
@@ -20,6 +21,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -32,8 +34,63 @@ import {
   type PrePublishFlightResult,
   type RiskLevel,
 } from '@content-lab/core/client';
+import {
+  dispatchQuotaRefresh,
+  notifyPaywallFromResponse,
+  useCloudMode,
+} from '@/components/PaywallModal';
 
 const SAMPLE_CHANNELS = ['@Fireship', '@veritasium', '@AliAbdaal'];
+const ACCEPTED_THUMBNAIL_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+]);
+
+async function normalizeImageFileToJpegBase64(file: File): Promise<string> {
+  const hasValidMime = ACCEPTED_THUMBNAIL_TYPES.has(file.type.toLowerCase());
+  const hasValidExt = /\.(png|jpe?g|webp)$/i.test(file.name);
+  if (!hasValidMime && !hasValidExt) {
+    throw new Error('Please upload a PNG, JPEG, or WebP image file.');
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    throw new Error('Image file must be 20 MB or smaller.');
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not decode image file.'));
+      el.src = objectUrl;
+    });
+
+    if (img.width <= 0 || img.height <= 0) {
+      throw new Error('Invalid image dimensions.');
+    }
+    const maxW = 320;
+    const maxH = 180;
+    const scale = Math.min(1, maxW / img.width, maxH / img.height);
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Browser canvas 2D context is unavailable.');
+    }
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+    return canvas.toDataURL('image/jpeg', 0.85);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
 
 function verdictBadgeMeta(verdict: DemonetizationVerdict) {
   switch (verdict) {
@@ -115,6 +172,7 @@ function flightVerdictMeta(verdict: PrePublishFlightResult['verdict']) {
 }
 
 function DemonetizationAuditInner() {
+  const cloudMode = useCloudMode();
   const searchParams = useSearchParams();
   const initialQ = searchParams.get('q') || '';
 
@@ -137,6 +195,11 @@ function DemonetizationAuditInner() {
   const [ppChannel, setPpChannel] = useState('');
   const [ppTitle, setPpTitle] = useState('');
   const [ppThumbUrl, setPpThumbUrl] = useState('');
+  const [ppThumbBase64, setPpThumbBase64] = useState('');
+  const [ppThumbFileName, setPpThumbFileName] = useState('');
+  const [ppThumbError, setPpThumbError] = useState<string | null>(null);
+  const [ppDragActive, setPpDragActive] = useState(false);
+  const thumbFileInputRef = useRef<HTMLInputElement | null>(null);
   const [ppDurationMin, setPpDurationMin] = useState('10');
   const [ppScript, setPpScript] = useState('');
   const [ppLoading, setPpLoading] = useState(false);
@@ -149,6 +212,10 @@ function DemonetizationAuditInner() {
   >([]);
   const [portfolioInput, setPortfolioInput] = useState('');
   const [portfolioLoading, setPortfolioLoading] = useState(false);
+  const [portfolioProgress, setPortfolioProgress] = useState<{
+    completed: number;
+    total: number;
+  } | null>(null);
   const [portfolioError, setPortfolioError] = useState<string | null>(null);
   const [batchSummary, setBatchSummary] =
     useState<PortfolioAuditBatchResult | null>(null);
@@ -185,8 +252,10 @@ function DemonetizationAuditInner() {
       });
       const json = await res.json();
       if (!res.ok) {
+        notifyPaywallFromResponse(res.status, json);
         throw new Error(json.error || 'Demonetization risk check failed');
       }
+      dispatchQuotaRefresh();
       setResult(json as DemonetizationAuditResult);
     } catch (err) {
       const msg =
@@ -204,15 +273,25 @@ function DemonetizationAuditInner() {
 
   async function handleShareReport() {
     if (!result || sharing) return;
+    if (!result.auditRunId) {
+      setError(
+        'This audit does not have a server auditRunId. Please re-run the risk audit to share.',
+      );
+      return;
+    }
     setSharing(true);
+    setError(null);
     try {
       const res = await fetch('/api/reports', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ audit: result }),
+        body: JSON.stringify({ auditRunId: result.auditRunId }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to publish report');
+      if (!res.ok) {
+        notifyPaywallFromResponse(res.status, json);
+        throw new Error(json.error || 'Failed to publish report');
+      }
       setSharedSlug(json.slug);
     } catch (err) {
       setError(
@@ -220,6 +299,29 @@ function DemonetizationAuditInner() {
       );
     } finally {
       setSharing(false);
+    }
+  }
+
+  async function handleThumbnailFile(file: File | undefined) {
+    if (!file) return;
+    setPpThumbError(null);
+    try {
+      const dataUrl = await normalizeImageFileToJpegBase64(file);
+      setPpThumbBase64(dataUrl);
+      setPpThumbFileName(file.name);
+    } catch (err) {
+      setPpThumbError(
+        err instanceof Error ? err.message : 'Failed to process thumbnail image',
+      );
+    }
+  }
+
+  function clearUploadedThumbnail() {
+    setPpThumbBase64('');
+    setPpThumbFileName('');
+    setPpThumbError(null);
+    if (thumbFileInputRef.current) {
+      thumbFileInputRef.current.value = '';
     }
   }
 
@@ -241,12 +343,17 @@ function DemonetizationAuditInner() {
           channel: ppChannel.trim(),
           title: ppTitle.trim(),
           thumbnailUrl: ppThumbUrl.trim() || undefined,
+          thumbnailBase64: ppThumbBase64 || undefined,
           durationSeconds,
           script: ppScript.trim() || undefined,
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Pre-publish check failed');
+      if (!res.ok) {
+        notifyPaywallFromResponse(res.status, json);
+        throw new Error(json.error || 'Pre-publish check failed');
+      }
+      dispatchQuotaRefresh();
       setPpResult(json as PrePublishFlightResult);
     } catch (err) {
       setPpError(
@@ -284,7 +391,10 @@ function DemonetizationAuditInner() {
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to add channel');
+      if (!res.ok) {
+        notifyPaywallFromResponse(res.status, json);
+        throw new Error(json.error || 'Failed to add channel');
+      }
       setPortfolioChannels(json.channels ?? []);
       setPortfolioInput('');
     } catch (err) {
@@ -297,22 +407,74 @@ function DemonetizationAuditInner() {
   }
 
   async function handleAuditAllPortfolio() {
+    const channelIds = portfolioChannels.map((c) => c.channelId);
+    const total = channelIds.length;
+    if (total === 0) return;
+
+    const CHUNK_SIZE = 2;
     setPortfolioLoading(true);
     setPortfolioError(null);
+    setBatchSummary(null);
+    setPortfolioProgress({ completed: 0, total });
+
+    const allItems: PortfolioAuditBatchResult['items'] = [];
+    let totalAudited = 0;
+    let totalFailed = 0;
+    let totalHighRisk = 0;
+    let weightedRiskSum = 0;
+    let lastAuditedAt = new Date().toISOString();
+
     try {
-      const res = await fetch('/api/demonetization/portfolio', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'audit_all',
-          includeThumbnails: true,
-          includeTranscripts: false,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Batch audit failed');
-      setPortfolioChannels(json.channels ?? []);
-      setBatchSummary(json.batch ?? null);
+      for (let i = 0; i < total; i += CHUNK_SIZE) {
+        const chunk = channelIds.slice(i, i + CHUNK_SIZE);
+        const res = await fetch('/api/demonetization/portfolio', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'audit_all',
+            channels: chunk,
+            includeThumbnails: true,
+            includeTranscripts: false,
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          notifyPaywallFromResponse(res.status, json);
+          throw new Error(json.error || 'Batch audit failed');
+        }
+        if (Array.isArray(json.channels)) {
+          setPortfolioChannels(json.channels);
+        }
+        const chunkBatch = json.batch as PortfolioAuditBatchResult | undefined;
+        if (chunkBatch) {
+          allItems.push(...(chunkBatch.items ?? []));
+          totalAudited += chunkBatch.auditedCount;
+          totalFailed += chunkBatch.failedCount;
+          totalHighRisk += chunkBatch.highRiskChannelsCount;
+          weightedRiskSum += chunkBatch.avgRiskScore * chunkBatch.auditedCount;
+          if (chunkBatch.auditedAt) {
+            lastAuditedAt = chunkBatch.auditedAt;
+          }
+          setBatchSummary({
+            auditedCount: totalAudited,
+            failedCount: totalFailed,
+            avgRiskScore:
+              totalAudited > 0 ? Math.round(weightedRiskSum / totalAudited) : 0,
+            highRiskChannelsCount: totalHighRisk,
+            items: [...allItems].sort(
+              (a, b) =>
+                (b.audit?.overallRiskScore ?? -1) -
+                (a.audit?.overallRiskScore ?? -1),
+            ),
+            auditedAt: lastAuditedAt,
+          });
+        }
+        setPortfolioProgress({
+          completed: Math.min(total, i + chunk.length),
+          total,
+        });
+      }
+      dispatchQuotaRefresh();
     } catch (err) {
       setPortfolioError(
         err instanceof Error ? err.message : 'Batch audit failed',
@@ -328,7 +490,12 @@ function DemonetizationAuditInner() {
       { method: 'DELETE' },
     );
     const json = await res.json();
-    if (res.ok && Array.isArray(json.channels)) {
+    if (!res.ok) {
+      notifyPaywallFromResponse(res.status, json);
+      setPortfolioError(json.error || 'Failed to remove channel');
+      return;
+    }
+    if (Array.isArray(json.channels)) {
       setPortfolioChannels(json.channels);
     }
   }
@@ -633,8 +800,11 @@ function DemonetizationAuditInner() {
               {aiError && (
                 <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200">
                   {aiError}{' '}
-                  <Link href="/settings" className="font-semibold underline">
-                    Open Settings
+                  <Link
+                    href={cloudMode ? '/console' : '/settings'}
+                    className="font-semibold underline"
+                  >
+                    {cloudMode ? 'Open BYOK Vault' : 'Open Settings'}
                   </Link>
                 </div>
               )}
@@ -836,31 +1006,110 @@ function DemonetizationAuditInner() {
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="sm:col-span-2">
-                  <label className="block font-medium text-zinc-300">
-                    Draft Thumbnail JPEG URL (Optional)
-                  </label>
-                  <input
-                    type="url"
-                    value={ppThumbUrl}
-                    onChange={(e) => setPpThumbUrl(e.target.value)}
-                    placeholder="https://example.com/draft-thumb.jpg"
-                    className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 focus:border-indigo-500 focus:outline-none"
-                  />
-                </div>
+              <div className="space-y-3">
                 <div>
                   <label className="block font-medium text-zinc-300">
-                    Planned Duration (minutes)
+                    Upload Draft Thumbnail (PNG, WebP, or JPEG — normalized in browser)
                   </label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="600"
-                    value={ppDurationMin}
-                    onChange={(e) => setPpDurationMin(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 focus:border-indigo-500 focus:outline-none"
-                  />
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setPpDragActive(true);
+                    }}
+                    onDragLeave={() => setPpDragActive(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setPpDragActive(false);
+                      void handleThumbnailFile(e.dataTransfer.files?.[0]);
+                    }}
+                    className={`mt-1.5 rounded-2xl border border-dashed p-4 transition ${
+                      ppDragActive
+                        ? 'border-indigo-400 bg-indigo-500/10'
+                        : 'border-zinc-700 bg-zinc-950/70 hover:border-zinc-600'
+                    }`}
+                  >
+                    <input
+                      ref={thumbFileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) => void handleThumbnailFile(e.target.files?.[0])}
+                      className="sr-only"
+                      id="clab-prepublish-thumb-upload"
+                    />
+                    {ppThumbBase64 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={ppThumbBase64}
+                            alt="Uploaded draft thumbnail preview"
+                            className="h-16 w-28 rounded-xl border border-zinc-800 object-cover"
+                          />
+                          <div>
+                            <div className="font-semibold text-zinc-100">
+                              {ppThumbFileName || 'Uploaded draft thumbnail'}
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-emerald-300">
+                              Ready (JPEG normalized ≤ 320×180)
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={clearUploadedThumbnail}
+                          className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-rose-300 hover:border-rose-500/40"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          Clear
+                        </button>
+                      </div>
+                    ) : (
+                      <label
+                        htmlFor="clab-prepublish-thumb-upload"
+                        className="flex cursor-pointer flex-col items-center justify-center gap-1.5 py-2 text-center"
+                      >
+                        <ImagePlus className="h-5 w-5 text-indigo-400" />
+                        <span className="font-medium text-zinc-200">
+                          Drop a PNG, WebP, or JPEG thumbnail here, or click to browse
+                        </span>
+                        <span className="text-[11px] text-zinc-500">
+                          Resized locally in your browser before visual similarity comparison
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                  {ppThumbError && (
+                    <p className="mt-1.5 text-[11px] text-rose-300">
+                      {ppThumbError}
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <label className="block font-medium text-zinc-300">
+                      Or Draft Thumbnail JPEG URL (Optional)
+                    </label>
+                    <input
+                      type="url"
+                      value={ppThumbUrl}
+                      onChange={(e) => setPpThumbUrl(e.target.value)}
+                      placeholder="https://example.com/draft-thumb.jpg"
+                      className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-300">
+                      Planned Duration (minutes)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="600"
+                      value={ppDurationMin}
+                      onChange={(e) => setPpDurationMin(e.target.value)}
+                      className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1033,9 +1282,17 @@ function DemonetizationAuditInner() {
                 ) : (
                   <RefreshCw className="h-3.5 w-3.5" />
                 )}
-                Audit All Channels ({portfolioChannels.length})
+                {portfolioLoading && portfolioProgress
+                  ? `Audited ${portfolioProgress.completed} / ${portfolioProgress.total} channels...`
+                  : `Audit All Channels (${portfolioChannels.length})`}
               </button>
             </div>
+
+            {portfolioLoading && portfolioProgress && (
+              <div className="mt-4 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2.5 text-xs text-indigo-200">
+                Audited {portfolioProgress.completed} / {portfolioProgress.total} channels (running in batches of 2)...
+              </div>
+            )}
 
             <form
               onSubmit={handleAddPortfolioChannel}

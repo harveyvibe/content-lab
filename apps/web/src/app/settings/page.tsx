@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { redirect } from 'next/navigation';
+import { isCloudMode } from '@content-lab/core';
 import { SettingsClient } from '@/components/SettingsClient';
 
 export const dynamic = 'force-dynamic';
@@ -19,6 +21,9 @@ function resolveMcpDistPath(): string {
 }
 
 export default function SettingsPage() {
+  if (isCloudMode()) {
+    redirect('/console');
+  }
   const mcpEntryPath = resolveMcpDistPath();
   return <SettingsClient mcpEntryPath={mcpEntryPath} />;
 }
