@@ -296,7 +296,6 @@ describe('analytics/pre-publish & YPP Shield Pro persistence', () => {
       sampledTranscriptsCount: 4,
       thumbnailSimilarityAvg: 0.72,
       thumbnailSamples: [],
-      quizProvided: false,
       disclaimer: 'Heuristic check.',
       aiDeepReview: null,
       auditedAt: now.toISOString(),

@@ -9,7 +9,6 @@ import type {
   DataSourceType,
   DemonetizationAiReview,
   DemonetizationAuditResult,
-  DemonetizationQuizInput,
   EnrichedVideo,
   KeywordResearchResult,
   NicheOutlierSearchFilters,
@@ -927,7 +926,6 @@ export class HybridYouTubeClient {
   async auditChannelDemonetization(
     rawInput: string,
     options: {
-      quiz?: DemonetizationQuizInput;
       includeThumbnails?: boolean;
       includeTranscripts?: boolean;
       includeAiReview?: boolean;
@@ -994,7 +992,6 @@ export class HybridYouTubeClient {
       videos: rawVideos,
       thumbnailAnalysis,
       transcripts,
-      quiz: options.quiz,
     });
 
     if (options.includeAiReview) {

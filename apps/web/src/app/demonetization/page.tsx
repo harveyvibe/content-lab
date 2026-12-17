@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
-  ClipboardCheck,
   Copy,
   ExternalLink,
   FolderKanban,
@@ -27,7 +26,6 @@ import {
   formatCompactNumber,
   formatRelativeAge,
   type DemonetizationAuditResult,
-  type DemonetizationQuizInput,
   type DemonetizationVerdict,
   type PortfolioAuditBatchResult,
   type PortfolioChannelRecord,
@@ -126,14 +124,6 @@ function DemonetizationAuditInner() {
 
   // Tab 1: 9-Signal Channel Audit
   const [input, setInput] = useState(initialQ);
-  const [auditMode, setAuditMode] = useState<'public' | 'self'>('public');
-  const [quiz, setQuiz] = useState<DemonetizationQuizInput>({
-    voiceSource: 'human',
-    humanPresence: 'on_camera_or_cameo',
-    scriptProcess: 'human_or_deep_edit',
-    visualVariety: 'mixed_original_styles',
-    footageOriginality: 'original',
-  });
   const [loading, setLoading] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -187,7 +177,6 @@ function DemonetizationAuditInner() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           input: q,
-          quiz: auditMode === 'self' ? quiz : undefined,
           includeThumbnails: true,
           includeTranscripts: true,
           includeAiReview,
@@ -420,39 +409,12 @@ function DemonetizationAuditInner() {
       {activeTab === 'audit' && (
         <>
           <section className="rounded-3xl border border-[#232329] bg-[#111115] p-6">
-            <div className="inline-flex rounded-xl border border-[#232329] bg-zinc-950/80 p-1">
-              <button
-                type="button"
-                onClick={() => setAuditMode('public')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  auditMode === 'public'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                <Search className="h-3.5 w-3.5" />
-                Competitor / Public Signals Only
-              </button>
-              <button
-                type="button"
-                onClick={() => setAuditMode('self')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  auditMode === 'self'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                <ClipboardCheck className="h-3.5 w-3.5" />
-                My Channel Self-Check (+ 5-Question Quiz)
-              </button>
-            </div>
-
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 runAudit(undefined, false, false);
               }}
-              className="mt-3 flex flex-col gap-2.5 sm:flex-row"
+              className="flex flex-col gap-2.5 sm:flex-row"
             >
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
@@ -499,132 +461,6 @@ function DemonetizationAuditInner() {
                 </button>
               ))}
             </div>
-
-            {auditMode === 'self' && (
-              <div className="mt-5 grid gap-3 rounded-2xl border border-indigo-500/30 bg-zinc-950/75 p-4 text-xs sm:grid-cols-2 lg:grid-cols-3">
-                <div>
-                  <label className="block font-medium text-zinc-300">
-                    1. Voiceover Source
-                  </label>
-                  <select
-                    value={quiz.voiceSource}
-                    onChange={(e) =>
-                      setQuiz({
-                        ...quiz,
-                        voiceSource: e.target.value as DemonetizationQuizInput['voiceSource'],
-                      })
-                    }
-                    className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-100"
-                  >
-                    <option value="human">Real Human Voiceover</option>
-                    <option value="custom_edited_ai">
-                      Custom AI Voice (Silence &amp; Pauses Trimmed)
-                    </option>
-                    <option value="stock_ai">
-                      Stock / Default AI Voice (Unedited TTS)
-                    </option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium text-zinc-300">
-                    2. Human / Brand Presence
-                  </label>
-                  <select
-                    value={quiz.humanPresence}
-                    onChange={(e) =>
-                      setQuiz({
-                        ...quiz,
-                        humanPresence: e.target.value as DemonetizationQuizInput['humanPresence'],
-                      })
-                    }
-                    className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-100"
-                  >
-                    <option value="on_camera_or_cameo">
-                      On-Camera Host / 15s Human Cameo
-                    </option>
-                    <option value="brand_character">
-                      Recurring Character / Brand Persona
-                    </option>
-                    <option value="none">No Face, No Cameo, No Persona</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium text-zinc-300">
-                    3. Script Writing Process
-                  </label>
-                  <select
-                    value={quiz.scriptProcess}
-                    onChange={(e) =>
-                      setQuiz({
-                        ...quiz,
-                        scriptProcess: e.target.value as DemonetizationQuizInput['scriptProcess'],
-                      })
-                    }
-                    className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-100"
-                  >
-                    <option value="human_or_deep_edit">
-                      Human Written or Heavily Edited
-                    </option>
-                    <option value="ai_with_community_opinions">
-                      AI + Real Community/Reddit Opinions
-                    </option>
-                    <option value="one_shot_ai">
-                      One-Shot AI Prompt Without Review
-                    </option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium text-zinc-300">
-                    4. Visual &amp; Editing Variety
-                  </label>
-                  <select
-                    value={quiz.visualVariety}
-                    onChange={(e) =>
-                      setQuiz({
-                        ...quiz,
-                        visualVariety: e.target.value as DemonetizationQuizInput['visualVariety'],
-                      })
-                    }
-                    className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-100"
-                  >
-                    <option value="mixed_original_styles">
-                      Mixed Motion Graphics, Clips &amp; Styles
-                    </option>
-                    <option value="semi_varied_stock">
-                      Varied Stock / B-Roll Editing
-                    </option>
-                    <option value="single_template_ai">
-                      Single Repetitive AI Slideshow Template
-                    </option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium text-zinc-300">
-                    5. Footage Originality
-                  </label>
-                  <select
-                    value={quiz.footageOriginality}
-                    onChange={(e) =>
-                      setQuiz({
-                        ...quiz,
-                        footageOriginality: e.target.value as DemonetizationQuizInput['footageOriginality'],
-                      })
-                    }
-                    className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-100"
-                  >
-                    <option value="original">
-                      Original Screen / Camera Footage
-                    </option>
-                    <option value="transformative_licensed">
-                      Transformative Commentary / Licensed Clips
-                    </option>
-                    <option value="reused_clips">
-                      Minimally Edited Reused Clips
-                    </option>
-                  </select>
-                </div>
-              </div>
-            )}
           </section>
 
           {error && (

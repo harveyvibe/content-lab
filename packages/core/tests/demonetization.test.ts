@@ -165,17 +165,16 @@ describe('analytics/demonetization & thumbnail-similarity', () => {
         sampledCount: 10,
       },
       transcripts,
-      quiz: {
-        voiceSource: 'stock_ai',
-        humanPresence: 'none',
-        scriptProcess: 'one_shot_ai',
-        visualVariety: 'single_template_ai',
-        footageOriginality: 'reused_clips',
-      },
       now,
     });
 
     expect(audit.signals.length).toBe(9);
+    expect(audit.signals.every((s) => s.dataSource === 'automated')).toBe(true);
+    const voiceSignal = audit.signals.find(
+      (s) => s.id === 'ai_voice_human_presence',
+    );
+    expect(voiceSignal).toBeDefined();
+    expect(voiceSignal?.evidence).not.toMatch(/self-check|quiz/i);
     expect(audit.overallRiskScore).toBeGreaterThanOrEqual(65);
     expect(['high_risk', 'critical_risk']).toContain(audit.verdict);
     expect(audit.redFlagCount).toBeGreaterThanOrEqual(5);
@@ -248,17 +247,16 @@ describe('analytics/demonetization & thumbnail-similarity', () => {
         sampledCount: 8,
       },
       transcripts,
-      quiz: {
-        voiceSource: 'human',
-        humanPresence: 'on_camera_or_cameo',
-        scriptProcess: 'human_or_deep_edit',
-        visualVariety: 'mixed_original_styles',
-        footageOriginality: 'original',
-      },
       now,
     });
 
     expect(audit.signals.length).toBe(9);
+    expect(audit.signals.every((s) => s.dataSource === 'automated')).toBe(true);
+    const voiceSignal = audit.signals.find(
+      (s) => s.id === 'ai_voice_human_presence',
+    );
+    expect(voiceSignal).toBeDefined();
+    expect(voiceSignal?.evidence).not.toMatch(/self-check|quiz/i);
     expect(audit.overallRiskScore).toBeLessThan(30);
     expect(audit.verdict).toBe('low_risk');
     expect(audit.redFlagCount).toBe(0);
