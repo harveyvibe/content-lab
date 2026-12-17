@@ -20,6 +20,10 @@ import {
 } from '@content-lab/core/client';
 import { ChannelChart } from '@/components/ChannelChart';
 import { VideoOutlierCard } from '@/components/VideoOutlierCard';
+import {
+  dispatchQuotaRefresh,
+  notifyPaywallFromResponse,
+} from '@/components/PaywallModal';
 
 const SAMPLE_CHANNELS = ['@Fireship', '@t3dotgg', '@AliAbdaal', '@veritasium'];
 
@@ -55,8 +59,10 @@ function ChannelBreakdownInner() {
       const res = await fetch(`/api/outliers/channel?${params.toString()}`);
       const json = await res.json();
       if (!res.ok) {
+        notifyPaywallFromResponse(res.status, json);
         throw new Error(json.error || 'Failed to analyze channel');
       }
+      dispatchQuotaRefresh();
       setData(json as ChannelBreakdownResult);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to analyze channel');
@@ -84,6 +90,10 @@ function ChannelBreakdownInner() {
         );
         if (res.ok) {
           setData({ ...data, inWatchlist: false });
+        } else {
+          const json = await res.json().catch(() => null);
+          notifyPaywallFromResponse(res.status, json);
+          if (json?.error) setError(json.error);
         }
       } else {
         const res = await fetch('/api/watchlist', {
@@ -95,6 +105,10 @@ function ChannelBreakdownInner() {
         });
         if (res.ok) {
           setData({ ...data, inWatchlist: true });
+        } else {
+          const json = await res.json().catch(() => null);
+          notifyPaywallFromResponse(res.status, json);
+          if (json?.error) setError(json.error);
         }
       }
     } finally {

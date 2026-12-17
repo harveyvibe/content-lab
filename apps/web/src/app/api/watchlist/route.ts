@@ -7,8 +7,13 @@ import {
   listWatchlistChannels,
   removeWatchlistChannel,
 } from '@content-lab/core';
+import {
+  resolveWebRequestContext,
+  resolveWorkspaceYouTubeKey,
+} from '@/lib/cloud-guard';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const addSchema = z.object({
   channel: z.string().trim().min(1),
@@ -16,14 +21,25 @@ const addSchema = z.object({
 });
 
 export async function GET(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'watchlist_read',
+    rateLimitMax: 60,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
+    const wsId = auth.ctx.workspaceId;
     const includeOutliers =
       req.nextUrl.searchParams.get('includeOutliers') === 'true';
-    const channels = await listWatchlistChannels();
+    const channels = await listWatchlistChannels(wsId);
     const channelIds = channels.map((c) => c.channelId);
     const [changes, outliers] = await Promise.all([
-      listRecentPackagingChanges(channelIds),
-      includeOutliers ? hybridYouTube.getCachedWatchlistOutliers(1.5) : Promise.resolve([]),
+      channelIds.length > 0
+        ? listRecentPackagingChanges(channelIds)
+        : Promise.resolve([]),
+      includeOutliers
+        ? hybridYouTube.getCachedWatchlistOutliers(1.5, { workspaceId: wsId })
+        : Promise.resolve([]),
     ]);
 
     return NextResponse.json({ channels, changes, outliers });
@@ -36,6 +52,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'watchlist_write',
+    rateLimitMax: 30,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const parsed = addSchema.safeParse(await req.json());
     if (!parsed.success) {
@@ -45,12 +67,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const wsId = auth.ctx.workspaceId;
+    const youtubeApiKeyOverride = auth.ctx.cloudMode
+      ? await resolveWorkspaceYouTubeKey(wsId)
+      : undefined;
+
     const breakdown = await hybridYouTube.getChannelBreakdown(
       parsed.data.channel,
-      { limit: 20 },
+      {
+        limit: 20,
+        workspaceId: wsId,
+        youtubeApiKeyOverride,
+      },
     );
 
     const added = await addWatchlistChannel({
+      workspaceId: wsId,
       channelId: breakdown.channel.id,
       handle: breakdown.channel.handle,
       title: breakdown.channel.title,
@@ -68,6 +100,12 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'watchlist_write',
+    rateLimitMax: 30,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const channelId = req.nextUrl.searchParams.get('channelId');
     if (!channelId) {
@@ -76,7 +114,10 @@ export async function DELETE(req: NextRequest) {
         { status: 400 },
       );
     }
-    const removed = await removeWatchlistChannel(channelId);
+    const removed = await removeWatchlistChannel(
+      channelId,
+      auth.ctx.workspaceId,
+    );
     return NextResponse.json({ removed, channelId });
   } catch (err) {
     return NextResponse.json(

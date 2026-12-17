@@ -13,6 +13,7 @@
     "@content-lab/core": "*",
     "@content-lab/mcp": "*",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "better-auth": "^1.7.30",
     "lucide-react": "^1.92.0",
     "next": "^16.5.2",
     "react": "^19.3.1",

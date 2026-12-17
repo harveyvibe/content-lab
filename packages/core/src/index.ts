@@ -1,5 +1,14 @@
 export * from './types.js';
 export * from './format.js';
+export * as authSchema from './db/auth-schema.js';
+
+export {
+  isCloudMode,
+  isVercelRuntime,
+  requireVaultSecretForCloud,
+  resolveDatabaseConfig,
+  type ResolvedDatabaseConfig,
+} from './config/runtime.js';
 
 export {
   ensureDbReady,
@@ -12,6 +21,7 @@ export {
   addWatchlistChannel,
   clearCache,
   getAiAnalysesForVideo,
+  getAuditRun,
   getCached,
   getCacheStats,
   getChannelById,
@@ -38,6 +48,7 @@ export {
   removeSavedOutlier,
   removeWatchlistChannel,
   saveAiAnalysis,
+  saveAuditRun,
   saveOutlier,
   setCached,
   touchWatchlistChannel,
@@ -132,14 +143,37 @@ export {
   fetchYouTubeSuggestions,
 } from './youtube/suggest.js';
 
-export { HybridYouTubeClient, hybridYouTube } from './youtube/hybrid.js';
+export {
+  getSystemYouTubeApiKeyPool,
+  HybridYouTubeClient,
+  hybridYouTube,
+} from './youtube/hybrid.js';
 
 export {
+  createProxiedFetch,
   createProxyPoolFromEnv,
   defaultProxyPool,
   maskProxyUrl,
+  proxiedFetch,
   ProxyPool,
+  type CreateProxiedFetchOptions,
 } from './youtube/proxy.js';
+
+export {
+  assertSafeExternalUrl,
+  isPrivateOrReservedIp,
+  safeFetchExternal,
+  SsrfBlockedError,
+  type AssertSafeUrlOptions,
+  type SafeFetchExternalOptions,
+} from './security/ssrf.js';
+
+export {
+  checkRateLimit,
+  hashClientIp,
+  type CheckRateLimitInput,
+  type CheckRateLimitResult,
+} from './security/rate-limit.js';
 
 export {
   decryptVaultSecret,
@@ -148,6 +182,7 @@ export {
   hashApiKey,
   resolveVaultMasterKey,
   verifyHmacSha256Signature,
+  verifyPolarStandardWebhook,
 } from './gateway/crypto.js';
 
 export {
@@ -161,6 +196,7 @@ export {
 export {
   authenticateGatewayApiKey,
   chargeWorkspaceToolCall,
+  commitWorkspaceCreditLedger,
   createGatewayApiKey,
   creditWorkspace,
   DEFAULT_DAILY_SPEND_CAP_MICROS,
@@ -168,8 +204,11 @@ export {
   DEFAULT_WORKSPACE_ID,
   deleteByokVaultSecret,
   ensureDefaultWorkspace,
+  ensureUserWorkspace,
   ensureWorkspace,
   findMatchingVaultByok,
+  FREE_AUDIT_TOOL_IDS,
+  FREE_TRIAL_TOOL_IDS,
   getAllToolsTelemetry,
   getDecryptedByokSecret,
   getTodaySpendMicros,
@@ -178,10 +217,15 @@ export {
   listCreditLedger,
   listGatewayApiKeys,
   listToolCallLogs,
+  MAX_FREE_TRIAL_ACCOUNTS_PER_IP,
   recordToolCallLog,
+  refundWorkspaceReservation,
+  reserveWorkspaceExecution,
   revokeGatewayApiKey,
+  setWorkspaceProStatus,
   updateWorkspaceSpendCap,
   upsertByokVaultSecret,
+  type ReservedExecutionHandle,
 } from './gateway/billing.js';
 
 export {
@@ -193,6 +237,8 @@ export {
   processBillingWebhook,
   type BillingWebhookResult,
 } from './gateway/webhooks.js';
+
+export { createPolarCheckoutSession } from './gateway/polar.js';
 
 export { renderLlmsTxt, renderSkillMd } from './gateway/llms.js';
 

@@ -1,15 +1,19 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import {
   Activity,
   Check,
   Copy,
+  CreditCard,
   KeyRound,
   Loader2,
   Lock,
+  LogIn,
   Plus,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Wallet,
 } from 'lucide-react';
@@ -24,6 +28,12 @@ import {
   type GatewayWorkspaceRecord,
   type ProxyPoolStats,
 } from '@content-lab/core/client';
+import {
+  dispatchQuotaRefresh,
+  notifyPaywallFromResponse,
+  startPolarCheckout,
+  type CheckoutPackId,
+} from '@/components/PaywallModal';
 
 interface ConsoleState {
   workspace: GatewayWorkspaceRecord;
@@ -49,8 +59,12 @@ export function ConsoleClient() {
   const [data, setData] = useState<ConsoleState | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [checkoutBusyPack, setCheckoutBusyPack] =
+    useState<CheckoutPackId | null>(null);
+  const [authRequired, setAuthRequired] = useState(false);
+  const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [origin, setOrigin] = useState('http://content-lab.localhost');
+  const [origin, setOrigin] = useState('http://127.0.0.1:31300');
 
   const [newKeyName, setNewKeyName] = useState('');
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
@@ -63,10 +77,18 @@ export function ConsoleClient() {
 
   async function loadConsole() {
     setLoading(true);
+    setAuthRequired(false);
+    setError(null);
     try {
-      const res = await fetch('/api/console');
+      const res = await fetch('/api/console', { cache: 'no-store' });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to load console');
+      if (!res.ok) {
+        if (res.status === 401) {
+          setAuthRequired(true);
+          return;
+        }
+        throw new Error(json.error || 'Failed to load console');
+      }
       setData(json as ConsoleState);
       setSpendCapUsd(
         ((json.workspace?.dailySpendCapMicros ?? 5_000_000) / 1_000_000).toFixed(
@@ -84,6 +106,13 @@ export function ConsoleClient() {
     loadConsole();
     if (typeof window !== 'undefined') {
       setOrigin(window.location.origin);
+      const params = new URLSearchParams(window.location.search);
+      const checkoutStatus = params.get('checkout');
+      if (checkoutStatus === 'success') {
+        setCheckoutNotice(
+          'Checkout completed! Your Polar credits or Creator Pro plan will activate as soon as the webhook finishes processing.',
+        );
+      }
     }
   }, []);
 
@@ -97,11 +126,15 @@ export function ConsoleClient() {
         body: JSON.stringify(payload),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Operation failed');
+      if (!res.ok) {
+        notifyPaywallFromResponse(res.status, json);
+        throw new Error(json.error || 'Operation failed');
+      }
       if (json.createdKey?.rawKey) {
         setRevealedKey(json.createdKey.rawKey);
       }
       setData(json as ConsoleState);
+      dispatchQuotaRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Operation failed');
     } finally {
@@ -119,8 +152,12 @@ export function ConsoleClient() {
         body: JSON.stringify(payload),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Delete failed');
+      if (!res.ok) {
+        notifyPaywallFromResponse(res.status, json);
+        throw new Error(json.error || 'Delete failed');
+      }
       setData(json as ConsoleState);
+      dispatchQuotaRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Delete failed');
     } finally {
@@ -128,10 +165,63 @@ export function ConsoleClient() {
     }
   }
 
-  if (loading || !data) {
+  async function handlePolarCheckout(packId: CheckoutPackId) {
+    setCheckoutBusyPack(packId);
+    setError(null);
+    try {
+      const checkoutUrl = await startPolarCheckout(packId);
+      window.location.assign(checkoutUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Polar checkout failed');
+      setCheckoutBusyPack(null);
+    }
+  }
+
+  if (loading) {
     return (
       <div className="flex items-center gap-2 p-8 text-sm text-zinc-400">
         <Loader2 className="h-4 w-4 animate-spin" /> Loading Developer Console...
+      </div>
+    );
+  }
+
+  if (authRequired) {
+    return (
+      <section className="rounded-3xl border border-[#232329] bg-[#111115] p-8 text-center">
+        <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-300">
+          <Lock className="h-6 w-6" />
+        </div>
+        <h1 className="mt-4 text-xl font-bold text-zinc-50">
+          Sign in to access your API Keys, Credits &amp; BYOK Vault
+        </h1>
+        <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-zinc-400">
+          In Cloud Mode, your encrypted BYOK secrets, prepaid micro-credit balance,
+          lifetime trial counters, and gateway API keys are scoped privately to your
+          account.
+        </p>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          <Link
+            href="/login"
+            className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500"
+          >
+            <LogIn className="h-4 w-4" />
+            Sign In / Create Free Account
+          </Link>
+          <Link
+            href="/pricing"
+            className="rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-xs font-semibold text-zinc-200 hover:border-zinc-700"
+          >
+            View Pricing
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-6 text-sm text-rose-200">
+        {error || 'Unable to load developer console.'}
       </div>
     );
   }
@@ -142,6 +232,15 @@ export function ConsoleClient() {
     workspace.dailySpendCapMicros > 0
       ? Math.min(100, Math.round((todaySpendMicros / workspace.dailySpendCapMicros) * 100))
       : 0;
+  const auditsLimit = workspace.freeAuditsLimit ?? 1;
+  const auditsUsed = workspace.freeAuditsUsed ?? 0;
+  const auditsRemaining = Math.max(0, auditsLimit - auditsUsed);
+  const trialsLimit = workspace.freeTrialsLimit ?? 3;
+  const trialsUsed = workspace.freeTrialsUsed ?? 0;
+  const trialsRemaining = Math.max(0, trialsLimit - trialsUsed);
+  const isPro =
+    workspace.plan === 'pro' &&
+    (!workspace.proExpiresAt || Date.parse(workspace.proExpiresAt) > Date.now());
 
   return (
     <div className="space-y-6">
@@ -166,10 +265,93 @@ export function ConsoleClient() {
         </div>
       </section>
 
+      {checkoutNotice && (
+        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
+          {checkoutNotice}
+        </div>
+      )}
+
       {error && (
         <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200">
           {error}
         </div>
+      )}
+
+      {/* Lifetime Free Allowance (Cloud Mode) */}
+      {data.cloudMode && (
+        <section className="rounded-3xl border border-[#232329] bg-[#111115] p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+                <Sparkles className="h-4 w-4 text-indigo-400" />
+                Lifetime Free Allowance
+              </div>
+              <p className="mt-1 text-xs text-zinc-400">
+                Lifetime allowance — does not reset daily. Once exhausted, run
+                calls using prepaid credits, Creator Pro, or your BYOK Vault keys.
+              </p>
+            </div>
+            <span
+              className={`rounded-full border px-3 py-1 text-[11px] font-bold ${
+                isPro
+                  ? 'border-indigo-400/50 bg-indigo-500/20 text-indigo-200'
+                  : 'border-zinc-700 bg-zinc-900 text-zinc-300'
+              }`}
+            >
+              {isPro
+                ? `Creator Pro Active${workspace.proExpiresAt ? ` (renews ${formatRelativeAge(workspace.proExpiresAt)})` : ''}`
+                : 'Free Trial Tier'}
+            </span>
+          </div>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 text-xs">
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-4">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-zinc-300">
+                  Free YPP Audits
+                </span>
+                <span className="font-mono font-bold text-zinc-100">
+                  {auditsUsed} / {auditsLimit} used ({auditsRemaining} left)
+                </span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+                <div
+                  className="h-full rounded-full bg-rose-500 transition-all"
+                  style={{
+                    width: `${
+                      auditsLimit > 0
+                        ? Math.min(100, Math.round((auditsUsed / auditsLimit) * 100))
+                        : 100
+                    }%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-4">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-zinc-300">
+                  Free Research Trials
+                </span>
+                <span className="font-mono font-bold text-zinc-100">
+                  {trialsUsed} / {trialsLimit} used ({trialsRemaining} left)
+                </span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+                <div
+                  className="h-full rounded-full bg-indigo-500 transition-all"
+                  style={{
+                    width: `${
+                      trialsLimit > 0
+                        ? Math.min(100, Math.round((trialsUsed / trialsLimit) * 100))
+                        : 100
+                    }%`,
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        </section>
       )}
 
       {/* Wallet + Daily Spend Cap */}
@@ -231,9 +413,43 @@ export function ConsoleClient() {
                 ))}
               </>
             ) : (
-              <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs text-indigo-200">
-                Production Cloud Mode active — top-ups are processed via Polar.sh webhook (<code className="font-mono">/api/v1/billing/webhook</code>).
-              </div>
+              <>
+                {(
+                  [
+                    { packId: 'pack_5', label: 'Top Up $5' },
+                    { packId: 'pack_20', label: 'Top Up $20' },
+                    { packId: 'pack_50', label: 'Top Up $50' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.packId}
+                    type="button"
+                    disabled={checkoutBusyPack !== null}
+                    onClick={() => handlePolarCheckout(item.packId)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-50"
+                  >
+                    {checkoutBusyPack === item.packId ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <CreditCard className="h-3.5 w-3.5" />
+                    )}
+                    {item.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={checkoutBusyPack !== null}
+                  onClick={() => handlePolarCheckout('pro_monthly')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
+                >
+                  {checkoutBusyPack === 'pro_monthly' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {isPro ? 'Renew Pro $15/mo' : 'Upgrade to Pro $15/mo'}
+                </button>
+              </>
             )}
           </div>
 

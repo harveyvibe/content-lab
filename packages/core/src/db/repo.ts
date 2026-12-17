@@ -5,6 +5,7 @@ import type {
   AiProviderId,
   AiTaskType,
   AppSettings,
+  AuditRunRecord,
   ChannelSummary,
   DataMode,
   DataSourceType,
@@ -22,6 +23,7 @@ import type {
 import { ensureDbReady, resolveDbPath } from './client.js';
 import {
   aiAnalyses,
+  auditRuns,
   cacheEntries,
   channels,
   portfolioMonitors,
@@ -365,6 +367,9 @@ export async function getVideoSnapshots(
 export async function listRecentPackagingChanges(
   channelIds?: string[],
 ): Promise<Array<VideoSnapshot & { channelId: string; channelTitle: string | null }>> {
+  if (Array.isArray(channelIds) && channelIds.length === 0) {
+    return [];
+  }
   const db = await ensureDbReady();
   const rows = await db
     .select({
@@ -399,11 +404,14 @@ export async function listRecentPackagingChanges(
   }));
 }
 
-export async function listSavedOutliers(): Promise<SavedOutlierRecord[]> {
+export async function listSavedOutliers(
+  workspaceId = 'default',
+): Promise<SavedOutlierRecord[]> {
   const db = await ensureDbReady();
   const rows = await db
     .select()
     .from(savedOutliers)
+    .where(eq(savedOutliers.workspaceId, workspaceId))
     .orderBy(desc(savedOutliers.id));
 
   if (rows.length === 0) return [];
@@ -436,12 +444,18 @@ export async function listSavedOutliers(): Promise<SavedOutlierRecord[]> {
 
 export async function getSavedOutlier(
   videoId: string,
+  workspaceId = 'default',
 ): Promise<SavedOutlierRecord | null> {
   const db = await ensureDbReady();
   const rows = await db
     .select()
     .from(savedOutliers)
-    .where(eq(savedOutliers.videoId, videoId))
+    .where(
+      and(
+        eq(savedOutliers.workspaceId, workspaceId),
+        eq(savedOutliers.videoId, videoId),
+      ),
+    )
     .limit(1);
   const row = rows[0];
   if (!row) return null;
@@ -456,17 +470,26 @@ export async function getSavedOutlier(
   };
 }
 
-export async function getSavedVideoIds(videoIds: string[]): Promise<Set<string>> {
+export async function getSavedVideoIds(
+  videoIds: string[],
+  workspaceId = 'default',
+): Promise<Set<string>> {
   if (videoIds.length === 0) return new Set();
   const db = await ensureDbReady();
   const rows = await db
     .select({ videoId: savedOutliers.videoId })
     .from(savedOutliers)
-    .where(inArray(savedOutliers.videoId, videoIds));
+    .where(
+      and(
+        eq(savedOutliers.workspaceId, workspaceId),
+        inArray(savedOutliers.videoId, videoIds),
+      ),
+    );
   return new Set(rows.map((r) => r.videoId));
 }
 
 export async function saveOutlier(input: {
+  workspaceId?: string;
   videoId: string;
   channelId: string;
   outlierScore: number;
@@ -474,6 +497,7 @@ export async function saveOutlier(input: {
   tags?: string[];
 }): Promise<SavedOutlierRecord> {
   const db = await ensureDbReady();
+  const workspaceId = input.workspaceId ?? 'default';
   const now = new Date().toISOString();
   const tagsJson = JSON.stringify(input.tags ?? []);
   const notes = input.notes ?? '';
@@ -481,6 +505,7 @@ export async function saveOutlier(input: {
   await db
     .insert(savedOutliers)
     .values({
+      workspaceId,
       videoId: input.videoId,
       channelId: input.channelId,
       outlierScore: input.outlierScore,
@@ -489,7 +514,7 @@ export async function saveOutlier(input: {
       savedAt: now,
     })
     .onConflictDoUpdate({
-      target: savedOutliers.videoId,
+      target: [savedOutliers.workspaceId, savedOutliers.videoId],
       set: {
         outlierScore: input.outlierScore,
         notes,
@@ -497,17 +522,19 @@ export async function saveOutlier(input: {
       },
     });
 
-  const saved = await getSavedOutlier(input.videoId);
+  const saved = await getSavedOutlier(input.videoId, workspaceId);
   return saved!;
 }
 
 export async function updateSavedOutlier(input: {
+  workspaceId?: string;
   videoId: string;
   notes?: string;
   tags?: string[];
 }): Promise<SavedOutlierRecord | null> {
   const db = await ensureDbReady();
-  const existing = await getSavedOutlier(input.videoId);
+  const workspaceId = input.workspaceId ?? 'default';
+  const existing = await getSavedOutlier(input.videoId, workspaceId);
   if (!existing) return null;
 
   const nextNotes = input.notes !== undefined ? input.notes : existing.notes;
@@ -519,24 +546,42 @@ export async function updateSavedOutlier(input: {
       notes: nextNotes,
       tagsJson: JSON.stringify(nextTags),
     })
-    .where(eq(savedOutliers.videoId, input.videoId));
+    .where(
+      and(
+        eq(savedOutliers.workspaceId, workspaceId),
+        eq(savedOutliers.videoId, input.videoId),
+      ),
+    );
 
-  return getSavedOutlier(input.videoId);
+  return getSavedOutlier(input.videoId, workspaceId);
 }
 
-export async function removeSavedOutlier(videoId: string): Promise<boolean> {
+export async function removeSavedOutlier(
+  videoId: string,
+  workspaceId = 'default',
+): Promise<boolean> {
   const db = await ensureDbReady();
-  const existing = await getSavedOutlier(videoId);
+  const existing = await getSavedOutlier(videoId, workspaceId);
   if (!existing) return false;
-  await db.delete(savedOutliers).where(eq(savedOutliers.videoId, videoId));
+  await db
+    .delete(savedOutliers)
+    .where(
+      and(
+        eq(savedOutliers.workspaceId, workspaceId),
+        eq(savedOutliers.videoId, videoId),
+      ),
+    );
   return true;
 }
 
-export async function listWatchlistChannels(): Promise<WatchlistChannelRecord[]> {
+export async function listWatchlistChannels(
+  workspaceId = 'default',
+): Promise<WatchlistChannelRecord[]> {
   const db = await ensureDbReady();
   const rows = await db
     .select()
     .from(watchlistChannels)
+    .where(eq(watchlistChannels.workspaceId, workspaceId))
     .orderBy(desc(watchlistChannels.addedAt));
   return rows.map((r) => ({
     channelId: r.channelId,
@@ -549,17 +594,26 @@ export async function listWatchlistChannels(): Promise<WatchlistChannelRecord[]>
   }));
 }
 
-export async function isChannelInWatchlist(channelId: string): Promise<boolean> {
+export async function isChannelInWatchlist(
+  channelId: string,
+  workspaceId = 'default',
+): Promise<boolean> {
   const db = await ensureDbReady();
   const rows = await db
     .select({ channelId: watchlistChannels.channelId })
     .from(watchlistChannels)
-    .where(eq(watchlistChannels.channelId, channelId))
+    .where(
+      and(
+        eq(watchlistChannels.workspaceId, workspaceId),
+        eq(watchlistChannels.channelId, channelId),
+      ),
+    )
     .limit(1);
   return rows.length > 0;
 }
 
 export async function addWatchlistChannel(input: {
+  workspaceId?: string;
   channelId: string;
   handle?: string | null;
   title: string;
@@ -567,10 +621,12 @@ export async function addWatchlistChannel(input: {
   nicheTag?: string | null;
 }): Promise<WatchlistChannelRecord> {
   const db = await ensureDbReady();
+  const workspaceId = input.workspaceId ?? 'default';
   const now = new Date().toISOString();
   await db
     .insert(watchlistChannels)
     .values({
+      workspaceId,
       channelId: input.channelId,
       handle: input.handle ?? null,
       title: input.title,
@@ -580,7 +636,7 @@ export async function addWatchlistChannel(input: {
       lastCheckedAt: now,
     })
     .onConflictDoUpdate({
-      target: watchlistChannels.channelId,
+      target: [watchlistChannels.workspaceId, watchlistChannels.channelId],
       set: {
         handle: input.handle ?? null,
         title: input.title,
@@ -592,7 +648,12 @@ export async function addWatchlistChannel(input: {
   const rows = await db
     .select()
     .from(watchlistChannels)
-    .where(eq(watchlistChannels.channelId, input.channelId))
+    .where(
+      and(
+        eq(watchlistChannels.workspaceId, workspaceId),
+        eq(watchlistChannels.channelId, input.channelId),
+      ),
+    )
     .limit(1);
   const r = rows[0]!;
   return {
@@ -606,25 +667,42 @@ export async function addWatchlistChannel(input: {
   };
 }
 
-export async function touchWatchlistChannel(channelId: string): Promise<void> {
+export async function touchWatchlistChannel(
+  channelId: string,
+  workspaceId = 'default',
+): Promise<void> {
   const db = await ensureDbReady();
   await db
     .update(watchlistChannels)
     .set({ lastCheckedAt: new Date().toISOString() })
-    .where(eq(watchlistChannels.channelId, channelId));
+    .where(
+      and(
+        eq(watchlistChannels.workspaceId, workspaceId),
+        eq(watchlistChannels.channelId, channelId),
+      ),
+    );
 }
 
-export async function removeWatchlistChannel(channelId: string): Promise<boolean> {
+export async function removeWatchlistChannel(
+  channelId: string,
+  workspaceId = 'default',
+): Promise<boolean> {
   const db = await ensureDbReady();
-  const present = await isChannelInWatchlist(channelId);
+  const present = await isChannelInWatchlist(channelId, workspaceId);
   if (!present) return false;
   await db
     .delete(watchlistChannels)
-    .where(eq(watchlistChannels.channelId, channelId));
+    .where(
+      and(
+        eq(watchlistChannels.workspaceId, workspaceId),
+        eq(watchlistChannels.channelId, channelId),
+      ),
+    );
   return true;
 }
 
 export async function saveAiAnalysis(input: {
+  workspaceId?: string;
   videoId: string;
   taskType: AiTaskType;
   provider: AiProviderId;
@@ -632,12 +710,14 @@ export async function saveAiAnalysis(input: {
   result: AiAnalysisRecord['result'];
 }): Promise<AiAnalysisRecord> {
   const db = await ensureDbReady();
+  const workspaceId = input.workspaceId ?? 'default';
   const createdAt = new Date().toISOString();
   const resultJson = JSON.stringify(input.result);
 
   const inserted = await db
     .insert(aiAnalyses)
     .values({
+      workspaceId,
       videoId: input.videoId,
       taskType: input.taskType,
       provider: input.provider,
@@ -661,12 +741,18 @@ export async function saveAiAnalysis(input: {
 
 export async function getAiAnalysesForVideo(
   videoId: string,
+  workspaceId = 'default',
 ): Promise<AiAnalysisRecord[]> {
   const db = await ensureDbReady();
   const rows = await db
     .select()
     .from(aiAnalyses)
-    .where(eq(aiAnalyses.videoId, videoId))
+    .where(
+      and(
+        eq(aiAnalyses.workspaceId, workspaceId),
+        eq(aiAnalyses.videoId, videoId),
+      ),
+    )
     .orderBy(desc(aiAnalyses.id));
 
   return rows.map((r) => {
@@ -686,6 +772,61 @@ export async function getAiAnalysesForVideo(
       createdAt: r.createdAt,
     };
   });
+}
+
+export async function saveAuditRun(
+  audit: DemonetizationAuditResult,
+  workspaceId = 'default',
+): Promise<AuditRunRecord> {
+  const db = await ensureDbReady();
+  const id = `arun_${crypto.randomBytes(8).toString('hex')}`;
+  const createdAt = new Date().toISOString();
+  const storedAudit: DemonetizationAuditResult = {
+    ...audit,
+    auditRunId: id,
+  };
+
+  await db.insert(auditRuns).values({
+    id,
+    workspaceId,
+    channelId: audit.channel.id,
+    payloadJson: JSON.stringify(storedAudit),
+    createdAt,
+  });
+
+  return {
+    id,
+    workspaceId,
+    channelId: audit.channel.id,
+    audit: storedAudit,
+    createdAt,
+  };
+}
+
+export async function getAuditRun(
+  id: string,
+  workspaceId = 'default',
+): Promise<AuditRunRecord | null> {
+  const db = await ensureDbReady();
+  const rows = await db
+    .select()
+    .from(auditRuns)
+    .where(and(eq(auditRuns.id, id), eq(auditRuns.workspaceId, workspaceId)))
+    .limit(1);
+  const row = rows[0];
+  if (!row) return null;
+  try {
+    const audit = JSON.parse(row.payloadJson) as DemonetizationAuditResult;
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      channelId: row.channelId,
+      audit,
+      createdAt: row.createdAt,
+    };
+  } catch {
+    return null;
+  }
 }
 
 const DEFAULT_SETTINGS: StoredSettings = {

@@ -3,11 +3,11 @@ import { z } from 'zod';
 import {
   createGatewayApiKey,
   creditWorkspace,
-  DEFAULT_WORKSPACE_ID,
   defaultProxyPool,
   deleteByokVaultSecret,
-  ensureDefaultWorkspace,
   getTodaySpendMicros,
+  getWorkspace,
+  isCloudMode,
   listByokVaultSecrets,
   listCreditLedger,
   listGatewayApiKeys,
@@ -17,8 +17,10 @@ import {
   upsertByokVaultSecret,
   type ByokVaultProvider,
 } from '@content-lab/core';
+import { resolveWebRequestContext } from '@/lib/cloud-guard';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const vaultProviderEnum = z.enum([
   'youtube',
@@ -60,8 +62,8 @@ const deleteSchema = z.discriminatedUnion('action', [
   }),
 ]);
 
-async function buildConsolePayload() {
-  const workspace = await ensureDefaultWorkspace();
+async function buildConsolePayload(workspaceId: string, cloudMode: boolean) {
+  const workspace = await getWorkspace(workspaceId);
   const [todaySpendMicros, apiKeys, vaultSecrets, ledger, callLogs] =
     await Promise.all([
       getTodaySpendMicros(workspace.id),
@@ -71,6 +73,9 @@ async function buildConsolePayload() {
       listToolCallLogs(workspace.id, 50),
     ]);
 
+  const rawPool = defaultProxyPool.getStats();
+  const proxyPool = cloudMode ? { ...rawPool, proxies: [] } : rawPool;
+
   return {
     workspace,
     todaySpendMicros,
@@ -78,14 +83,22 @@ async function buildConsolePayload() {
     vaultSecrets,
     ledger,
     callLogs,
-    cloudMode: process.env.CONTENT_LAB_CLOUD_MODE === 'true',
-    proxyPool: defaultProxyPool.getStats(),
+    cloudMode,
+    proxyPool,
   };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'console_read',
+    rateLimitMax: 60,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
-    return NextResponse.json(await buildConsolePayload());
+    return NextResponse.json(
+      await buildConsolePayload(auth.ctx.workspaceId, auth.ctx.cloudMode),
+    );
   } catch (err) {
     return NextResponse.json(
       {
@@ -98,6 +111,12 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'console_write',
+    rateLimitMax: 30,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     const parsed = postSchema.safeParse(body);
@@ -108,48 +127,54 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const ws = await ensureDefaultWorkspace();
+    const wsId = auth.ctx.workspaceId;
     const data = parsed.data;
 
     if (data.action === 'create_key') {
-      const created = await createGatewayApiKey(ws.id, data.name);
+      const created = await createGatewayApiKey(wsId, data.name);
       return NextResponse.json({
         createdKey: created,
-        ...(await buildConsolePayload()),
+        ...(await buildConsolePayload(wsId, auth.ctx.cloudMode)),
       });
     }
 
     if (data.action === 'update_spend_cap') {
-      await updateWorkspaceSpendCap(ws.id, data.dailySpendCapMicros);
-      return NextResponse.json(await buildConsolePayload());
+      await updateWorkspaceSpendCap(wsId, data.dailySpendCapMicros);
+      return NextResponse.json(
+        await buildConsolePayload(wsId, auth.ctx.cloudMode),
+      );
     }
 
     if (data.action === 'upsert_vault_secret') {
       await upsertByokVaultSecret(
-        ws.id,
+        wsId,
         data.provider as ByokVaultProvider,
         data.secret,
       );
-      return NextResponse.json(await buildConsolePayload());
+      return NextResponse.json(
+        await buildConsolePayload(wsId, auth.ctx.cloudMode),
+      );
     }
 
-    if (process.env.CONTENT_LAB_CLOUD_MODE === 'true') {
+    if (auth.ctx.cloudMode || isCloudMode()) {
       return NextResponse.json(
         {
           error:
-            'Sandbox top-up is disabled in Cloud Mode. Use Polar.sh checkout webhook.',
+            'Sandbox top-up is disabled in Cloud Mode. Use Polar.sh checkout.',
         },
         { status: 403 },
       );
     }
 
     await creditWorkspace({
-      workspaceId: ws.id,
+      workspaceId: wsId,
       amountMicros: data.amountMicros,
       entryType: 'topup',
       description: 'Local Sandbox Credit Top-up',
     });
-    return NextResponse.json(await buildConsolePayload());
+    return NextResponse.json(
+      await buildConsolePayload(wsId, auth.ctx.cloudMode),
+    );
   } catch (err) {
     return NextResponse.json(
       {
@@ -162,6 +187,12 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'console_write',
+    rateLimitMax: 30,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     const parsed = deleteSchema.safeParse(body);
@@ -172,16 +203,20 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
+    const wsId = auth.ctx.workspaceId;
+
     if (parsed.data.action === 'revoke_key') {
-      await revokeGatewayApiKey(DEFAULT_WORKSPACE_ID, parsed.data.keyId);
+      await revokeGatewayApiKey(wsId, parsed.data.keyId);
     } else {
       await deleteByokVaultSecret(
-        DEFAULT_WORKSPACE_ID,
+        wsId,
         parsed.data.provider as ByokVaultProvider,
       );
     }
 
-    return NextResponse.json(await buildConsolePayload());
+    return NextResponse.json(
+      await buildConsolePayload(wsId, auth.ctx.cloudMode),
+    );
   } catch (err) {
     return NextResponse.json(
       {

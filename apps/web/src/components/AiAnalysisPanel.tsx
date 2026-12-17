@@ -22,6 +22,11 @@ import type {
   PackagingRemixAi,
   ThumbnailAuditAi,
 } from '@content-lab/core/client';
+import {
+  dispatchQuotaRefresh,
+  notifyPaywallFromResponse,
+  useCloudMode,
+} from '@/components/PaywallModal';
 
 interface AiAnalysisPanelProps {
   videoId: string;
@@ -29,6 +34,7 @@ interface AiAnalysisPanelProps {
   aiConfigured: boolean;
   aiProvider: string;
   aiModel: string;
+  cloudMode?: boolean;
 }
 
 const TASKS: Array<{
@@ -69,7 +75,10 @@ export function AiAnalysisPanel({
   aiConfigured,
   aiProvider,
   aiModel,
+  cloudMode,
 }: AiAnalysisPanelProps) {
+  const ctxCloudMode = useCloudMode();
+  const resolvedCloudMode = cloudMode ?? ctxCloudMode;
   const [activeTask, setActiveTask] = useState<AiTaskType>('outlier_breakdown');
   const [analyses, setAnalyses] = useState<AiAnalysisRecord[]>(initialAnalyses);
   const [userNiche, setUserNiche] = useState('');
@@ -95,8 +104,10 @@ export function AiAnalysisPanel({
       });
       const data = await res.json();
       if (!res.ok) {
+        notifyPaywallFromResponse(res.status, data);
         throw new Error(data.error || 'AI analysis failed');
       }
+      dispatchQuotaRefresh();
       const next = data.analysis as AiAnalysisRecord;
       setAnalyses((prev) => [
         next,
@@ -158,13 +169,15 @@ export function AiAnalysisPanel({
         <div className="flex items-center gap-2">
           {aiConfigured ? (
             <span className="rounded-lg bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-300 ring-1 ring-zinc-800">
-              {aiProvider} · {aiModel}
+              {resolvedCloudMode
+                ? `BYOK Vault · ${aiProvider} ($0)`
+                : `${aiProvider} · ${aiModel}`}
             </span>
           ) : null}
           <button
             type="button"
             onClick={() => runTask(Boolean(currentAnalysis))}
-            disabled={loading || !aiConfigured}
+            disabled={loading || (!resolvedCloudMode && !aiConfigured)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading ? (
@@ -200,19 +213,42 @@ export function AiAnalysisPanel({
 
       {!aiConfigured && (
         <div className="rounded-2xl border border-indigo-500/30 bg-indigo-950/20 p-5 text-sm">
-          <div className="font-semibold text-indigo-200">
-            Configure Your Own AI Provider (BYOK — Zero Markup)
-          </div>
-          <p className="mt-1 text-xs leading-relaxed text-zinc-300">
-            Outlier math, SEO audits, and transcripts work 100% free with zero keys. To unlock AI breakdowns, multimodal Thumbnail Vision audits, and Title/Hook Remixes, plug in OpenAI, Gemini, Anthropic Claude, OpenRouter, or <strong>100% free local Ollama</strong>.
-          </p>
-          <Link
-            href="/settings"
-            className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
-          >
-            <Settings className="h-3.5 w-3.5" />
-            Open BYOK Settings
-          </Link>
+          {resolvedCloudMode ? (
+            <>
+              <div className="font-semibold text-indigo-200">
+                Zero-Markup BYOK ($0/call) or Prepaid Credits
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-300">
+                Add your own Gemini, OpenAI, Anthropic Claude, or OpenRouter key
+                in the encrypted Console BYOK Vault to run AI Studio at{' '}
+                <strong>$0 platform fee</strong>, or run analyses using prepaid
+                credits ($0.02/call) or Creator Pro.
+              </p>
+              <Link
+                href="/console"
+                className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                Open BYOK Vault &amp; Credits
+              </Link>
+            </>
+          ) : (
+            <>
+              <div className="font-semibold text-indigo-200">
+                Configure Your Own AI Provider (BYOK — Zero Markup)
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-300">
+                Outlier math, SEO audits, and transcripts work 100% free with zero keys. To unlock AI breakdowns, multimodal Thumbnail Vision audits, and Title/Hook Remixes, plug in OpenAI, Gemini, Anthropic Claude, OpenRouter, or <strong>100% free local Ollama</strong>.
+              </p>
+              <Link
+                href="/settings"
+                className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                Open BYOK Settings
+              </Link>
+            </>
+          )}
         </div>
       )}
 

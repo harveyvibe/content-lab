@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import { eq } from 'drizzle-orm';
+import { Webhook } from 'standardwebhooks';
+import { isCloudMode, requireVaultSecretForCloud } from '../config/runtime.js';
 import { ensureDbReady } from '../db/client.js';
 import { settings } from '../db/schema.js';
 
@@ -24,6 +26,11 @@ export function generateGatewayApiKey(): {
 }
 
 export async function resolveVaultMasterKey(): Promise<Buffer> {
+  if (isCloudMode()) {
+    const cloudSecret = requireVaultSecretForCloud();
+    return crypto.createHash('sha256').update(cloudSecret).digest();
+  }
+
   const envSecret = process.env.CONTENT_LAB_VAULT_SECRET?.trim();
   if (envSecret) {
     return crypto.createHash('sha256').update(envSecret).digest();
@@ -114,4 +121,72 @@ export function verifyHmacSha256Signature(
   const expBuf = Buffer.from(expectedHex.toLowerCase(), 'hex');
   if (sigBuf.length !== expBuf.length) return false;
   return crypto.timingSafeEqual(sigBuf, expBuf);
+}
+
+export function verifyPolarStandardWebhook(input: {
+  rawBody: string;
+  headers: {
+    webhookId?: string | null;
+    webhookTimestamp?: string | null;
+    webhookSignature?: string | null;
+  };
+  secret: string;
+  nowMs?: number;
+}): boolean {
+  const webhookId = input.headers.webhookId?.trim() ?? '';
+  const webhookTimestamp = input.headers.webhookTimestamp?.trim() ?? '';
+  const webhookSignature = input.headers.webhookSignature?.trim() ?? '';
+  const secret = input.secret.trim();
+
+  if (!webhookId || !webhookTimestamp || !webhookSignature || !secret) {
+    return false;
+  }
+
+  if (!/^\d+$/.test(webhookTimestamp)) {
+    return false;
+  }
+  const tsSec = Number.parseInt(webhookTimestamp, 10);
+  const nowSec = Math.floor((input.nowMs ?? Date.now()) / 1000);
+  if (Math.abs(nowSec - tsSec) > 300) {
+    return false;
+  }
+
+  const candidateVerifiers: Webhook[] = [];
+  if (secret.startsWith('polar_whs_')) {
+    candidateVerifiers.push(
+      new Webhook(secret.slice('polar_whs_'.length), { format: 'raw' }),
+    );
+    candidateVerifiers.push(new Webhook(secret, { format: 'raw' }));
+  } else if (secret.startsWith('whsec_')) {
+    try {
+      candidateVerifiers.push(new Webhook(secret));
+    } catch {
+      return false;
+    }
+  } else {
+    try {
+      candidateVerifiers.push(new Webhook(secret));
+    } catch {
+      candidateVerifiers.push(new Webhook(secret, { format: 'raw' }));
+    }
+  }
+
+  const providedTokens = webhookSignature.split(/\s+/).filter(Boolean);
+  const tsDate = new Date(tsSec * 1000);
+
+  for (const wh of candidateVerifiers) {
+    const expected = wh.sign(webhookId, tsDate, input.rawBody);
+    const expectedBuf = Buffer.from(expected, 'utf8');
+    for (const token of providedTokens) {
+      const tokenBuf = Buffer.from(token, 'utf8');
+      if (
+        tokenBuf.length === expectedBuf.length &&
+        crypto.timingSafeEqual(tokenBuf, expectedBuf)
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
 }

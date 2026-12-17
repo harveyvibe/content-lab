@@ -23,6 +23,10 @@ import {
   type WatchlistChannelRecord,
 } from '@content-lab/core/client';
 import { VideoOutlierCard } from '@/components/VideoOutlierCard';
+import {
+  dispatchQuotaRefresh,
+  notifyPaywallFromResponse,
+} from '@/components/PaywallModal';
 
 type PackagingChange = VideoSnapshot & {
   channelId: string;
@@ -53,10 +57,18 @@ export default function LibraryPage() {
   async function loadAll() {
     setLoading(true);
     try {
-      const [swipeRes, wlRes] = await Promise.all([
-        fetch('/api/swipe-file').then((r) => r.json()),
-        fetch('/api/watchlist?includeOutliers=true').then((r) => r.json()),
+      const [swipeHttp, wlHttp] = await Promise.all([
+        fetch('/api/swipe-file'),
+        fetch('/api/watchlist?includeOutliers=true'),
       ]);
+      const [swipeRes, wlRes] = await Promise.all([
+        swipeHttp.json().catch(() => ({})),
+        wlHttp.json().catch(() => ({})),
+      ]);
+      if (!swipeHttp.ok || !wlHttp.ok) {
+        const msg = swipeRes?.error || wlRes?.error;
+        if (msg) setError(msg);
+      }
       const items = (swipeRes.items || []) as SavedOutlierRecord[];
       setSavedItems(items);
       const nMap: Record<string, string> = {};
@@ -82,6 +94,7 @@ export default function LibraryPage() {
 
   async function saveNote(videoId: string) {
     setSavingId(videoId);
+    setError(null);
     try {
       const tags = (tagDrafts[videoId] || '')
         .split(',')
@@ -96,13 +109,16 @@ export default function LibraryPage() {
           tags,
         }),
       });
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
-        const json = await res.json();
         setSavedItems((prev) =>
           prev.map((item) =>
             item.videoId === videoId ? { ...item, ...json.saved } : item,
           ),
         );
+      } else {
+        notifyPaywallFromResponse(res.status, json);
+        setError(json.error || 'Failed to save swipe note');
       }
     } finally {
       setSavingId(null);
@@ -110,12 +126,17 @@ export default function LibraryPage() {
   }
 
   async function deleteSaved(videoId: string) {
+    setError(null);
     const res = await fetch(
       `/api/swipe-file?videoId=${encodeURIComponent(videoId)}`,
       { method: 'DELETE' },
     );
     if (res.ok) {
       setSavedItems((prev) => prev.filter((item) => item.videoId !== videoId));
+    } else {
+      const json = await res.json().catch(() => ({}));
+      notifyPaywallFromResponse(res.status, json);
+      setError(json.error || 'Failed to remove item from Swipe File');
     }
   }
 
@@ -134,7 +155,10 @@ export default function LibraryPage() {
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to add channel');
+      if (!res.ok) {
+        notifyPaywallFromResponse(res.status, json);
+        throw new Error(json.error || 'Failed to add channel');
+      }
       setNewChannel('');
       setNewNicheTag('');
       await loadAll();
@@ -146,12 +170,17 @@ export default function LibraryPage() {
   }
 
   async function handleRemoveChannel(channelId: string) {
+    setError(null);
     const res = await fetch(
       `/api/watchlist?channelId=${encodeURIComponent(channelId)}`,
       { method: 'DELETE' },
     );
     if (res.ok) {
       setWatchlist((prev) => prev.filter((c) => c.channelId !== channelId));
+    } else {
+      const json = await res.json().catch(() => ({}));
+      notifyPaywallFromResponse(res.status, json);
+      setError(json.error || 'Failed to remove channel from Watchlist');
     }
   }
 
@@ -161,7 +190,11 @@ export default function LibraryPage() {
     try {
       const res = await fetch('/api/watchlist/refresh', { method: 'POST' });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Refresh failed');
+      if (!res.ok) {
+        notifyPaywallFromResponse(res.status, json);
+        throw new Error(json.error || 'Refresh failed');
+      }
+      dispatchQuotaRefresh();
       setWatchlist(json.channels || []);
       setChanges(json.changes || []);
       setFreshOutliers(json.outliers || []);

@@ -10,6 +10,7 @@ import type {
   DemonetizationAiReview,
   DemonetizationAuditResult,
   EnrichedVideo,
+  KeywordCompetitionResult,
   KeywordResearchResult,
   NicheOutlierSearchFilters,
   NicheOutlierSearchResult,
@@ -107,6 +108,62 @@ const SEARCH_CACHE_TTL_MS = 2 * 3_600_000;
 const TRANSCRIPT_CACHE_TTL_MS = 12 * 3_600_000;
 const KEYWORD_CACHE_TTL_MS = 6 * 3_600_000;
 
+export function getSystemYouTubeApiKeyPool(
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  const fromPool = (env.YOUTUBE_API_KEYS || '')
+    .split(/[\r\n,]+/)
+    .map((k) => k.trim())
+    .filter(Boolean);
+  const single = env.YOUTUBE_API_KEY?.trim();
+  if (single) {
+    fromPool.push(single);
+  }
+  return Array.from(new Set(fromPool));
+}
+
+function resolveYouTubeApiKeys(
+  youtubeApiKeyOverride?: string,
+  storedYoutubeApiKey?: string,
+): string[] {
+  const candidates = [
+    youtubeApiKeyOverride?.trim(),
+    storedYoutubeApiKey?.trim(),
+    ...getSystemYouTubeApiKeyPool(),
+  ].filter((k): k is string => Boolean(k));
+  return Array.from(new Set(candidates));
+}
+
+function stripCompetitionSavedState(
+  competition: KeywordCompetitionResult | null,
+): KeywordCompetitionResult | null {
+  if (!competition) return null;
+  return {
+    ...competition,
+    topVideos: competition.topVideos.map(({ isSaved: _ignored, ...rest }) => rest),
+  };
+}
+
+async function rehydrateCompetitionSavedState(
+  competition: KeywordCompetitionResult | null,
+  workspaceId: string,
+): Promise<KeywordCompetitionResult | null> {
+  if (!competition || competition.topVideos.length === 0) {
+    return competition;
+  }
+  const savedSet = await getSavedVideoIds(
+    competition.topVideos.map((v) => v.video.id),
+    workspaceId,
+  );
+  return {
+    ...competition,
+    topVideos: competition.topVideos.map((v) => ({
+      ...v,
+      isSaved: savedSet.has(v.video.id),
+    })),
+  };
+}
+
 async function mapWithConcurrency<T, R>(
   items: T[],
   concurrency: number,
@@ -141,6 +198,8 @@ export class HybridYouTubeClient {
       forceRefresh?: boolean;
       hl?: string;
       gl?: string;
+      youtubeApiKeyOverride?: string;
+      workspaceId?: string;
     } = {},
   ): Promise<ChannelBreakdownResult> {
     const settings = await getStoredSettings();
@@ -149,6 +208,11 @@ export class HybridYouTubeClient {
     const hl = options.hl || settings.defaultHl || 'en';
     const gl = options.gl || settings.defaultGl || 'US';
     const mode: DataMode = settings.dataMode;
+    const workspaceId = options.workspaceId ?? 'default';
+    const apiKeys = resolveYouTubeApiKeys(
+      options.youtubeApiKeyOverride,
+      settings.youtubeApiKey,
+    );
     const warnings: string[] = [];
 
     const parsedInput = parseChannelInput(rawInput);
@@ -168,6 +232,7 @@ export class HybridYouTubeClient {
           'cache',
           cached.rssEnrichedCount,
           warnings,
+          workspaceId,
         );
       }
     }
@@ -177,83 +242,131 @@ export class HybridYouTubeClient {
     let sourceUsed: DataSourceType = 'innertube';
 
     const canUseDataApi =
-      Boolean(settings.youtubeApiKey) &&
+      apiKeys.length > 0 &&
       (mode === 'data_api' || mode === 'hybrid') &&
       (parsedInput.kind === 'channel_id' || parsedInput.kind === 'handle');
 
     if (canUseDataApi && mode === 'data_api') {
-      try {
-        const res = await fetchChannelAndVideosDataApi(
-          rawInput,
-          settings.youtubeApiKey,
-          limit,
-        );
-        channel = res.channel;
-        videos = res.videos;
-        sourceUsed = 'data_api';
-      } catch (err) {
-        if (err instanceof YouTubeDataApiError && err.status === 403) {
-          warnings.push(
-            `YouTube Data API quota/permission error (${err.reason}); fell back to Zero-Key InnerTube.`,
-          );
-        } else {
+      let last403Error: YouTubeDataApiError | null = null;
+      for (const key of apiKeys) {
+        try {
+          const res = await fetchChannelAndVideosDataApi(rawInput, key, limit);
+          channel = res.channel;
+          videos = res.videos;
+          sourceUsed = 'data_api';
+          break;
+        } catch (err) {
+          if (err instanceof YouTubeDataApiError && err.status === 403) {
+            last403Error = err;
+            continue;
+          }
           throw err;
         }
+      }
+      if (!channel && last403Error) {
+        warnings.push(
+          `YouTube Data API quota/permission error (${last403Error.reason}); fell back to Zero-Key InnerTube.`,
+        );
       }
     }
 
     if (!channel) {
-      if (mode === 'data_api' && !settings.youtubeApiKey) {
+      if (mode === 'data_api' && apiKeys.length === 0) {
         warnings.push(
           'Data API mode selected without an API key; using Zero-Key InnerTube.',
         );
       }
-      const res = await fetchChannelAndVideosInnertube(rawInput, {
-        limit,
-        includeShorts,
-        lang: hl,
-        location: gl,
-      });
-      channel = res.channel;
-      videos = res.videos;
-      sourceUsed = 'innertube';
+
+      let innertubeSucceeded = false;
+      try {
+        const res = await fetchChannelAndVideosInnertube(rawInput, {
+          limit,
+          includeShorts,
+          lang: hl,
+          location: gl,
+        });
+        channel = res.channel;
+        videos = res.videos;
+        sourceUsed = 'innertube';
+        innertubeSucceeded = true;
+      } catch (innertubeErr) {
+        if (canUseDataApi && mode === 'hybrid') {
+          for (const key of apiKeys) {
+            try {
+              const apiRes = await fetchChannelAndVideosDataApi(
+                rawInput,
+                key,
+                limit,
+              );
+              channel = apiRes.channel;
+              videos = apiRes.videos;
+              sourceUsed = 'data_api';
+              warnings.push(
+                'InnerTube request failed; fell back to YouTube Data API.',
+              );
+              break;
+            } catch (apiErr) {
+              if (apiErr instanceof YouTubeDataApiError && apiErr.status === 403) {
+                continue;
+              }
+              break;
+            }
+          }
+        }
+        if (!channel) {
+          throw innertubeErr;
+        }
+      }
 
       // In hybrid mode with a YouTube API key, optionally enrich missing exact counts/tags on top 30
-      if (mode === 'hybrid' && settings.youtubeApiKey) {
-        try {
-          const apiRes = await fetchChannelAndVideosDataApi(
-            channel.id,
-            settings.youtubeApiKey,
-            limit,
-          );
-          if (apiRes.videos.length > 0) {
-            const apiById = new Map(apiRes.videos.map((v) => [v.id, v]));
-            videos = videos.map((v) => {
-              const rich = apiById.get(v.id);
-              if (!rich) return v;
-              return {
-                ...v,
-                publishedAt: rich.publishedAt || v.publishedAt,
-                likeCount: rich.likeCount ?? v.likeCount,
-                commentCount: rich.commentCount ?? v.commentCount,
-                description: rich.description || v.description,
-                tags: rich.tags.length > 0 ? rich.tags : v.tags,
-                viewCount: Math.max(v.viewCount, rich.viewCount),
+      if (innertubeSucceeded && mode === 'hybrid' && apiKeys.length > 0) {
+        let lastApiErr: YouTubeDataApiError | null = null;
+        let enrichedFromDataApi = false;
+        for (const key of apiKeys) {
+          try {
+            const apiRes = await fetchChannelAndVideosDataApi(
+              channel.id,
+              key,
+              limit,
+            );
+            enrichedFromDataApi = true;
+            if (apiRes.videos.length > 0) {
+              const apiById = new Map(apiRes.videos.map((v) => [v.id, v]));
+              videos = videos.map((v) => {
+                const rich = apiById.get(v.id);
+                if (!rich) return v;
+                return {
+                  ...v,
+                  publishedAt: rich.publishedAt || v.publishedAt,
+                  likeCount: rich.likeCount ?? v.likeCount,
+                  commentCount: rich.commentCount ?? v.commentCount,
+                  description: rich.description || v.description,
+                  tags: rich.tags.length > 0 ? rich.tags : v.tags,
+                  viewCount: Math.max(v.viewCount, rich.viewCount),
+                };
+              });
+              channel = {
+                ...channel,
+                subscriberCount:
+                  apiRes.channel.subscriberCount ?? channel.subscriberCount,
+                totalViews: apiRes.channel.totalViews ?? channel.totalViews,
+                videoCount: apiRes.channel.videoCount ?? channel.videoCount,
               };
-            });
-            channel = {
-              ...channel,
-              subscriberCount:
-                apiRes.channel.subscriberCount ?? channel.subscriberCount,
-              totalViews: apiRes.channel.totalViews ?? channel.totalViews,
-              videoCount: apiRes.channel.videoCount ?? channel.videoCount,
-            };
-            sourceUsed = 'data_api';
+              sourceUsed = 'data_api';
+            }
+            break;
+          } catch (err) {
+            if (err instanceof YouTubeDataApiError) {
+              lastApiErr = err;
+              if (err.status === 403) {
+                continue;
+              }
+            }
+            break;
           }
-        } catch (err) {
-          if (err instanceof YouTubeDataApiError) {
-            warnings.push(`Data API enrichment skipped (${err.reason}).`);
-          }
+        }
+        if (!enrichedFromDataApi && lastApiErr) {
+          warnings.push(`Data API enrichment skipped (${lastApiErr.reason}).`);
         }
       }
     }
@@ -301,6 +414,7 @@ export class HybridYouTubeClient {
       sourceUsed,
       rssEnrichedCount,
       warnings,
+      workspaceId,
     );
   }
 
@@ -310,12 +424,16 @@ export class HybridYouTubeClient {
     sourceUsed: DataSourceType,
     rssEnrichedCount: number,
     warnings: string[],
+    workspaceId = 'default',
   ): Promise<ChannelBreakdownResult> {
     const videos = sortVideosNewestFirst(rawVideos);
     const baselineLong = computeChannelFormatBaseline(videos, 'long');
     const baselineShort = computeChannelFormatBaseline(videos, 'short');
-    const savedSet = await getSavedVideoIds(videos.map((v) => v.id));
-    const inWatchlist = await isChannelInWatchlist(channel.id);
+    const savedSet = await getSavedVideoIds(
+      videos.map((v) => v.id),
+      workspaceId,
+    );
+    const inWatchlist = await isChannelInWatchlist(channel.id, workspaceId);
 
     const enriched: EnrichedVideo[] = videos.map((video) => {
       const outlier = computeVideoOutlierMetrics(video, videos);
@@ -363,10 +481,25 @@ export class HybridYouTubeClient {
    *    to calculate real Outlier Multiplier, VPH, Velocity Ratio & 1-of-10 Rank!
    */
   async searchNicheOutliers(
-    rawFilters: NicheOutlierSearchFilters,
+    rawFilters: NicheOutlierSearchFilters & {
+      youtubeApiKeyOverride?: string;
+      workspaceId?: string;
+    },
+    extraOptions: {
+      youtubeApiKeyOverride?: string;
+      workspaceId?: string;
+    } = {},
   ): Promise<NicheOutlierSearchResult> {
     const startMs = Date.now();
     const settings = await getStoredSettings();
+    const youtubeApiKeyOverride =
+      extraOptions.youtubeApiKeyOverride ?? rawFilters.youtubeApiKeyOverride;
+    const workspaceId =
+      extraOptions.workspaceId ?? rawFilters.workspaceId ?? 'default';
+    const apiKeys = resolveYouTubeApiKeys(
+      youtubeApiKeyOverride,
+      settings.youtubeApiKey,
+    );
     const filters: Required<NicheOutlierSearchFilters> = {
       query: rawFilters.query.trim(),
       format: rawFilters.format ?? 'all',
@@ -407,27 +540,30 @@ export class HybridYouTubeClient {
             ? 'medium'
             : 'all';
 
-      if (settings.dataMode === 'data_api' && settings.youtubeApiKey) {
-        try {
-          candidates = await searchVideosDataApi(
-            filters.query,
-            settings.youtubeApiKey,
-            {
+      if (settings.dataMode === 'data_api' && apiKeys.length > 0) {
+        let last403Error: YouTubeDataApiError | null = null;
+        for (const key of apiKeys) {
+          try {
+            candidates = await searchVideosDataApi(filters.query, key, {
               limit: Math.max(filters.limit, 24),
               uploadDate: filters.uploadDate,
               hl: filters.hl,
               gl: filters.gl,
-            },
-          );
-          sourceUsed = 'data_api';
-        } catch (err) {
-          if (err instanceof YouTubeDataApiError && err.status === 403) {
-            warnings.push(
-              `Data API search quota reached (${err.reason}); fell back to InnerTube search.`,
-            );
-          } else {
+            });
+            sourceUsed = 'data_api';
+            break;
+          } catch (err) {
+            if (err instanceof YouTubeDataApiError && err.status === 403) {
+              last403Error = err;
+              continue;
+            }
             throw err;
           }
+        }
+        if (!candidates && last403Error) {
+          warnings.push(
+            `Data API search quota reached (${last403Error.reason}); fell back to InnerTube search.`,
+          );
         }
       }
 
@@ -490,6 +626,8 @@ export class HybridYouTubeClient {
           includeShorts: filters.format === 'short',
           hl: filters.hl,
           gl: filters.gl,
+          youtubeApiKeyOverride,
+          workspaceId,
         });
         channelPools.set(channelId, {
           channel: breakdown.channel,
@@ -502,7 +640,10 @@ export class HybridYouTubeClient {
       }
     });
 
-    const savedSet = await getSavedVideoIds(filteredCandidates.map((v) => v.id));
+    const savedSet = await getSavedVideoIds(
+      filteredCandidates.map((v) => v.id),
+      workspaceId,
+    );
     const enrichedList: EnrichedVideo[] = [];
 
     for (const candidate of filteredCandidates) {
@@ -570,7 +711,13 @@ export class HybridYouTubeClient {
 
   async getVideoDetail(
     videoInput: string,
-    options: { includeTranscript?: boolean; hl?: string; gl?: string } = {},
+    options: {
+      includeTranscript?: boolean;
+      hl?: string;
+      gl?: string;
+      youtubeApiKeyOverride?: string;
+      workspaceId?: string;
+    } = {},
   ): Promise<VideoDetailResult> {
     const videoId = parseVideoId(videoInput);
     if (!videoId) {
@@ -580,13 +727,24 @@ export class HybridYouTubeClient {
     const settings = await getStoredSettings();
     const hl = options.hl || settings.defaultHl || 'en';
     const gl = options.gl || settings.defaultGl || 'US';
+    const workspaceId = options.workspaceId ?? 'default';
+    const apiKeys = resolveYouTubeApiKeys(
+      options.youtubeApiKeyOverride,
+      settings.youtubeApiKey,
+    );
 
     let video: VideoRecord | null = null;
-    if (settings.youtubeApiKey && settings.dataMode !== 'innertube') {
-      try {
-        video = await fetchVideoDetailDataApi(videoId, settings.youtubeApiKey);
-      } catch {
-        // Fallback to InnerTube below
+    if (apiKeys.length > 0 && settings.dataMode !== 'innertube') {
+      for (const key of apiKeys) {
+        try {
+          video = await fetchVideoDetailDataApi(videoId, key);
+          if (video) break;
+        } catch (err) {
+          if (err instanceof YouTubeDataApiError && err.status === 403) {
+            continue;
+          }
+          break;
+        }
       }
     }
     if (!video) {
@@ -604,6 +762,8 @@ export class HybridYouTubeClient {
           includeShorts: video.isShort,
           hl,
           gl,
+          youtubeApiKeyOverride: options.youtubeApiKeyOverride,
+          workspaceId,
         });
         channel = breakdown.channel;
         channelVideos = breakdown.videos.map((e) => e.video);
@@ -633,7 +793,7 @@ export class HybridYouTubeClient {
     const outlier = computeVideoOutlierMetrics(video, poolWithTarget);
     const titlePatterns = extractTitlePatterns(video.title);
     const seoAudit = scoreVideoPackagingSeo(video);
-    const savedRecord = await getSavedOutlier(video.id);
+    const savedRecord = await getSavedOutlier(video.id, workspaceId);
 
     const enriched: EnrichedVideo = {
       video,
@@ -667,7 +827,7 @@ export class HybridYouTubeClient {
 
     const [snapshots, aiAnalyses] = await Promise.all([
       getVideoSnapshots(video.id),
-      getAiAnalysesForVideo(video.id),
+      getAiAnalysesForVideo(video.id, workspaceId),
     ]);
 
     return {
@@ -686,6 +846,8 @@ export class HybridYouTubeClient {
       gl?: string;
       expandQuestions?: boolean;
       analyzeCompetition?: boolean;
+      youtubeApiKeyOverride?: string;
+      workspaceId?: string;
     } = {},
   ): Promise<KeywordResearchResult> {
     const trimmed = seed.trim();
@@ -696,12 +858,21 @@ export class HybridYouTubeClient {
     const settings = await getStoredSettings();
     const hl = options.hl || settings.defaultHl || 'en';
     const gl = options.gl || settings.defaultGl || 'US';
+    const workspaceId = options.workspaceId ?? 'default';
     const expandQuestions = options.expandQuestions !== false;
     const analyzeCompetition = options.analyzeCompetition !== false;
 
     const cacheKey = `kw:v1:${trimmed.toLowerCase()}:${hl}:${gl}:${expandQuestions}:${analyzeCompetition}`;
     const cached = await getCached<KeywordResearchResult>(cacheKey);
-    if (cached) return cached;
+    if (cached) {
+      return {
+        ...cached,
+        competition: await rehydrateCompetitionSavedState(
+          cached.competition,
+          workspaceId,
+        ),
+      };
+    }
 
     const suggestions = await expandKeywordSuggestions(trimmed, {
       hl,
@@ -718,6 +889,8 @@ export class HybridYouTubeClient {
         gl,
         limit: 12,
         sortBy: 'views',
+        youtubeApiKeyOverride: options.youtubeApiKeyOverride,
+        workspaceId,
       });
       competition = computeKeywordCompetitionMetrics(trimmed, searchRes.videos);
     }
@@ -731,7 +904,14 @@ export class HybridYouTubeClient {
       fetchedAt: new Date().toISOString(),
     };
 
-    await setCached(cacheKey, result, KEYWORD_CACHE_TTL_MS);
+    await setCached(
+      cacheKey,
+      {
+        ...result,
+        competition: stripCompetitionSavedState(competition),
+      },
+      KEYWORD_CACHE_TTL_MS,
+    );
     return result;
   }
 
@@ -742,7 +922,10 @@ export class HybridYouTubeClient {
     forceRefresh?: boolean;
     providerOverride?: AiProviderId;
     apiKeyOverride?: string;
+    youtubeApiKeyOverride?: string;
+    workspaceId?: string;
   }): Promise<AiAnalysisRecord> {
+    const workspaceId = input.workspaceId ?? 'default';
     const rawSettings = await getStoredSettings();
     const settings =
       input.providerOverride && input.apiKeyOverride
@@ -784,6 +967,8 @@ export class HybridYouTubeClient {
     const detail = await this.getVideoDetail(input.videoInput, {
       includeTranscript:
         input.task === 'hook_pacing' || input.task === 'outlier_breakdown',
+      youtubeApiKeyOverride: input.youtubeApiKeyOverride,
+      workspaceId,
     });
 
     if (!input.forceRefresh && !input.userNiche) {
@@ -826,6 +1011,7 @@ export class HybridYouTubeClient {
 
     const structured = parseStructuredAiResponse(completion.text);
     const saved = await saveAiAnalysis({
+      workspaceId,
       videoId: detail.enriched.video.id,
       taskType: input.task,
       provider: completion.provider,
@@ -839,22 +1025,31 @@ export class HybridYouTubeClient {
     };
   }
 
-  async resolveChannelSummary(rawInput: string): Promise<ChannelSummary> {
+  async resolveChannelSummary(
+    rawInput: string,
+    options: { youtubeApiKeyOverride?: string; workspaceId?: string } = {},
+  ): Promise<ChannelSummary> {
     const channelId = await resolveChannelIdInnertube(rawInput);
     const cached = await getChannelById(channelId);
     if (cached) return cached;
-    const breakdown = await this.getChannelBreakdown(channelId, { limit: 15 });
+    const breakdown = await this.getChannelBreakdown(channelId, {
+      limit: 15,
+      youtubeApiKeyOverride: options.youtubeApiKeyOverride,
+      workspaceId: options.workspaceId,
+    });
     return breakdown.channel;
   }
 
   async refreshWatchlist(
     minOutlierScore = 1.5,
+    options: { workspaceId?: string; youtubeApiKeyOverride?: string } = {},
   ): Promise<{
     channelsRefreshed: number;
     outliers: EnrichedVideo[];
     errors: Array<{ channelId: string; error: string }>;
   }> {
-    const tracked = await listWatchlistChannels();
+    const workspaceId = options.workspaceId ?? 'default';
+    const tracked = await listWatchlistChannels(workspaceId);
     const outliers: EnrichedVideo[] = [];
     const errors: Array<{ channelId: string; error: string }> = [];
 
@@ -863,8 +1058,10 @@ export class HybridYouTubeClient {
         const res = await this.getChannelBreakdown(item.channelId, {
           limit: 20,
           forceRefresh: true,
+          workspaceId,
+          youtubeApiKeyOverride: options.youtubeApiKeyOverride,
         });
-        await touchWatchlistChannel(item.channelId);
+        await touchWatchlistChannel(item.channelId, workspaceId);
         for (const v of res.videos) {
           if (v.outlier.outlierScore >= minOutlierScore) {
             outliers.push(v);
@@ -888,8 +1085,10 @@ export class HybridYouTubeClient {
 
   async getCachedWatchlistOutliers(
     minOutlierScore = 1.5,
+    options: { workspaceId?: string } = {},
   ): Promise<EnrichedVideo[]> {
-    const tracked = await listWatchlistChannels();
+    const workspaceId = options.workspaceId ?? 'default';
+    const tracked = await listWatchlistChannels(workspaceId);
     if (tracked.length === 0) return [];
     const allOutliers: EnrichedVideo[] = [];
     const allIds: string[] = [];
@@ -913,7 +1112,7 @@ export class HybridYouTubeClient {
       }
     }
 
-    const savedSet = await getSavedVideoIds(allIds);
+    const savedSet = await getSavedVideoIds(allIds, workspaceId);
     for (const item of allOutliers) {
       item.isSaved = savedSet.has(item.video.id);
     }
@@ -932,6 +1131,8 @@ export class HybridYouTubeClient {
       forceRefresh?: boolean;
       hl?: string;
       gl?: string;
+      youtubeApiKeyOverride?: string;
+      workspaceId?: string;
     } = {},
   ): Promise<DemonetizationAuditResult> {
     const settings = await getStoredSettings();
@@ -950,6 +1151,8 @@ export class HybridYouTubeClient {
       forceRefresh: options.forceRefresh,
       hl,
       gl,
+      youtubeApiKeyOverride: options.youtubeApiKeyOverride,
+      workspaceId: options.workspaceId,
     });
 
     const rawVideos = breakdown.videos.map((e) => e.video);
@@ -1032,7 +1235,14 @@ export class HybridYouTubeClient {
   }
 
   async runPrePublishCheck(
-    input: PrePublishCheckInput,
+    input: PrePublishCheckInput & {
+      youtubeApiKeyOverride?: string;
+      workspaceId?: string;
+    },
+    extraOptions: {
+      youtubeApiKeyOverride?: string;
+      workspaceId?: string;
+    } = {},
   ): Promise<PrePublishFlightResult> {
     const settings = await getStoredSettings();
     const hl = settings.defaultHl || 'en';
@@ -1043,6 +1253,9 @@ export class HybridYouTubeClient {
       includeShorts: false,
       hl,
       gl,
+      youtubeApiKeyOverride:
+        extraOptions.youtubeApiKeyOverride ?? input.youtubeApiKeyOverride,
+      workspaceId: extraOptions.workspaceId ?? input.workspaceId,
     });
 
     const rawVideos = breakdown.videos.map((e) => e.video);
@@ -1109,6 +1322,7 @@ export class HybridYouTubeClient {
       includeTranscripts?: boolean;
       forceRefresh?: boolean;
       persistToPortfolio?: boolean;
+      youtubeApiKeyOverride?: string;
     } = {},
   ): Promise<PortfolioAuditBatchResult> {
     const cleaned = Array.from(
@@ -1121,6 +1335,8 @@ export class HybridYouTubeClient {
           includeThumbnails: options.includeThumbnails,
           includeTranscripts: options.includeTranscripts,
           forceRefresh: options.forceRefresh,
+          youtubeApiKeyOverride: options.youtubeApiKeyOverride,
+          workspaceId: options.workspaceId,
         });
         let record;
         if (options.persistToPortfolio !== false) {
@@ -1171,7 +1387,13 @@ export class HybridYouTubeClient {
 
   async getVideoHeatmap(
     videoInput: string,
-    options: { forceRefresh?: boolean; hl?: string; gl?: string } = {},
+    options: {
+      forceRefresh?: boolean;
+      hl?: string;
+      gl?: string;
+      youtubeApiKeyOverride?: string;
+      workspaceId?: string;
+    } = {},
   ): Promise<VideoHeatmapResult> {
     const videoId = parseVideoId(videoInput);
     if (!videoId) {
@@ -1189,9 +1411,13 @@ export class HybridYouTubeClient {
 
     const [markers, detail] = await Promise.all([
       fetchVideoHeatmapInnertube(videoId, hl, gl),
-      this.getVideoDetail(videoId, { includeTranscript: true, hl, gl }).catch(
-        () => null,
-      ),
+      this.getVideoDetail(videoId, {
+        includeTranscript: true,
+        hl,
+        gl,
+        youtubeApiKeyOverride: options.youtubeApiKeyOverride,
+        workspaceId: options.workspaceId,
+      }).catch(() => null),
     ]);
 
     const result = analyzeHeatmapRetention(
@@ -1212,6 +1438,8 @@ export class HybridYouTubeClient {
       forceRefresh?: boolean;
       hl?: string;
       gl?: string;
+      youtubeApiKeyOverride?: string;
+      workspaceId?: string;
     } = {},
   ): Promise<CommentMiningResult> {
     const videoId = parseVideoId(videoInput);
@@ -1261,7 +1489,13 @@ export class HybridYouTubeClient {
 
   async getVideoSponsorIntel(
     videoInput: string,
-    options: { forceRefresh?: boolean; hl?: string; gl?: string } = {},
+    options: {
+      forceRefresh?: boolean;
+      hl?: string;
+      gl?: string;
+      youtubeApiKeyOverride?: string;
+      workspaceId?: string;
+    } = {},
   ): Promise<SponsorIntelResult> {
     const videoId = parseVideoId(videoInput);
     if (!videoId) {
@@ -1279,9 +1513,13 @@ export class HybridYouTubeClient {
 
     const [segments, detail] = await Promise.all([
       fetchSponsorBlockSegments(videoId),
-      this.getVideoDetail(videoId, { includeTranscript: true, hl, gl }).catch(
-        () => null,
-      ),
+      this.getVideoDetail(videoId, {
+        includeTranscript: true,
+        hl,
+        gl,
+        youtubeApiKeyOverride: options.youtubeApiKeyOverride,
+        workspaceId: options.workspaceId,
+      }).catch(() => null),
     ]);
 
     const result = analyzeSponsorIntelligence({

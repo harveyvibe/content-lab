@@ -1,4 +1,5 @@
 import jpeg from 'jpeg-js';
+import { safeFetchExternal, SsrfBlockedError } from '../security/ssrf.js';
 
 export interface ThumbnailSampleVector {
   videoId: string;
@@ -213,12 +214,17 @@ export async function fetchSingleThumbnailVector(
   const candidates = [thumbnailUrl].filter(Boolean);
   for (const url of candidates) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      const { res, bodyBuffer } = await safeFetchExternal(url, {
+        maxBytes: 5 * 1024 * 1024,
+        timeoutMs: 4000,
+      });
       if (!res.ok) continue;
-      const buf = Buffer.from(await res.arrayBuffer());
-      const vec = decodeJpegBufferToVector(videoId, buf);
+      const vec = decodeJpegBufferToVector(videoId, bodyBuffer);
       if (vec) return vec;
-    } catch {
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        throw err;
+      }
       // Skip unreadable frame gracefully
     }
   }
@@ -235,8 +241,12 @@ async function fetchAndDecodeThumbnail(
   ].filter(Boolean);
 
   for (const url of candidates) {
-    const vec = await fetchSingleThumbnailVector(videoId, url);
-    if (vec) return vec;
+    try {
+      const vec = await fetchSingleThumbnailVector(videoId, url);
+      if (vec) return vec;
+    } catch {
+      // Skip blocked or unreadable frame during bulk channel sampling
+    }
   }
 
   return null;

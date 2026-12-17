@@ -1,3 +1,5 @@
+import { proxiedFetch } from './proxy.js';
+
 export interface RssVideoEntry {
   videoId: string;
   title: string;
@@ -24,7 +26,7 @@ export async function fetchChannelRssFeed(
 
   try {
     const url = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`;
-    const res = await fetch(url, {
+    const res = await proxiedFetch(url, {
       signal: AbortSignal.timeout(5000),
       headers: {
         'User-Agent': 'Mozilla/5.0 ContentLab/0.1',

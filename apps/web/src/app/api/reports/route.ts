@@ -1,15 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import {
+  getAuditRun,
   listPublishedAuditReports,
   publishAuditReport,
-  type DemonetizationAuditResult,
 } from '@content-lab/core';
+import { resolveWebRequestContext } from '@/lib/cloud-guard';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
-export async function GET() {
+const publishReportSchema = z
+  .object({
+    auditRunId: z.string().trim().min(1),
+  })
+  .strict();
+
+export async function GET(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'reports_list',
+    rateLimitMax: 60,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
-    const reports = await listPublishedAuditReports();
+    const reports = await listPublishedAuditReports(auth.ctx.workspaceId);
     return NextResponse.json({ reports });
   } catch (err) {
     return NextResponse.json(
@@ -23,15 +38,47 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'reports_publish',
+    rateLimitMax: 10,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
-    const body = (await req.json()) as { audit?: DemonetizationAuditResult };
-    if (!body?.audit || !body.audit.channel?.id) {
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
       return NextResponse.json(
-        { error: 'Valid DemonetizationAuditResult payload is required.' },
+        { error: 'Request body must be valid JSON.' },
         { status: 400 },
       );
     }
-    const report = await publishAuditReport(body.audit);
+
+    const parsed = publishReportSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error:
+            parsed.error.issues[0]?.message ||
+            'Valid { auditRunId } payload is required. Raw client audit payloads are not accepted.',
+        },
+        { status: 400 },
+      );
+    }
+
+    const run = await getAuditRun(
+      parsed.data.auditRunId,
+      auth.ctx.workspaceId,
+    );
+    if (!run) {
+      return NextResponse.json(
+        { error: 'Audit run not found for this workspace.' },
+        { status: 404 },
+      );
+    }
+
+    const report = await publishAuditReport(run.audit, auth.ctx.workspaceId);
     return NextResponse.json({
       slug: report.slug,
       url: `/audit/${report.slug}`,

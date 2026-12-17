@@ -3,10 +3,14 @@ import { z } from 'zod';
 import {
   getCacheStats,
   getPublicSettings,
+  isCloudMode,
   updateSettings,
 } from '@content-lab/core';
 
 export const dynamic = 'force-dynamic';
+
+const CLOUD_DISABLED_ERROR =
+  'Local settings are disabled in Cloud Mode. Manage BYOK keys in /console.';
 
 const updateSchema = z.object({
   dataMode: z.enum(['hybrid', 'innertube', 'data_api']).optional(),
@@ -33,6 +37,9 @@ const updateSchema = z.object({
 });
 
 export async function GET() {
+  if (isCloudMode()) {
+    return NextResponse.json({ error: CLOUD_DISABLED_ERROR }, { status: 403 });
+  }
   try {
     const [settings, stats] = await Promise.all([
       getPublicSettings(),
@@ -48,6 +55,9 @@ export async function GET() {
 }
 
 export async function PUT(req: NextRequest) {
+  if (isCloudMode()) {
+    return NextResponse.json({ error: CLOUD_DISABLED_ERROR }, { status: 403 });
+  }
   try {
     const parsed = updateSchema.safeParse(await req.json());
     if (!parsed.success) {

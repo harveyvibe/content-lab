@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   index,
   integer,
@@ -6,6 +7,8 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
+
+export { account, session, user, verification } from './auth-schema.js';
 
 export const channels = sqliteTable('channels', {
   id: text('id').primaryKey(),
@@ -65,30 +68,52 @@ export const videoSnapshots = sqliteTable(
   (table) => [index('idx_snapshots_video_id').on(table.videoId)],
 );
 
-export const savedOutliers = sqliteTable('saved_outliers', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  videoId: text('video_id').notNull().unique(),
-  channelId: text('channel_id').notNull(),
-  outlierScore: real('outlier_score').notNull().default(1),
-  notes: text('notes').notNull().default(''),
-  tagsJson: text('tags_json').notNull().default('[]'),
-  savedAt: text('saved_at').notNull(),
-});
+export const savedOutliers = sqliteTable(
+  'saved_outliers',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    workspaceId: text('workspace_id').notNull().default('default'),
+    videoId: text('video_id').notNull(),
+    channelId: text('channel_id').notNull(),
+    outlierScore: real('outlier_score').notNull().default(1),
+    notes: text('notes').notNull().default(''),
+    tagsJson: text('tags_json').notNull().default('[]'),
+    savedAt: text('saved_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_saved_outliers_workspace_video').on(
+      table.workspaceId,
+      table.videoId,
+    ),
+  ],
+);
 
-export const watchlistChannels = sqliteTable('watchlist_channels', {
-  channelId: text('channel_id').primaryKey(),
-  handle: text('handle'),
-  title: text('title').notNull(),
-  avatarUrl: text('avatar_url'),
-  nicheTag: text('niche_tag'),
-  addedAt: text('added_at').notNull(),
-  lastCheckedAt: text('last_checked_at'),
-});
+export const watchlistChannels = sqliteTable(
+  'watchlist_channels',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    workspaceId: text('workspace_id').notNull().default('default'),
+    channelId: text('channel_id').notNull(),
+    handle: text('handle'),
+    title: text('title').notNull(),
+    avatarUrl: text('avatar_url'),
+    nicheTag: text('niche_tag'),
+    addedAt: text('added_at').notNull(),
+    lastCheckedAt: text('last_checked_at'),
+  },
+  (table) => [
+    uniqueIndex('idx_watchlist_workspace_channel').on(
+      table.workspaceId,
+      table.channelId,
+    ),
+  ],
+);
 
 export const aiAnalyses = sqliteTable(
   'ai_analyses',
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
+    workspaceId: text('workspace_id').notNull().default('default'),
     videoId: text('video_id').notNull(),
     taskType: text('task_type').notNull(),
     provider: text('provider').notNull(),
@@ -96,7 +121,13 @@ export const aiAnalyses = sqliteTable(
     resultJson: text('result_json').notNull(),
     createdAt: text('created_at').notNull(),
   },
-  (table) => [index('idx_ai_analyses_video_id').on(table.videoId)],
+  (table) => [
+    index('idx_ai_analyses_video_id').on(table.videoId),
+    index('idx_ai_analyses_workspace_video').on(
+      table.workspaceId,
+      table.videoId,
+    ),
+  ],
 );
 
 export const cacheEntries = sqliteTable('cache_entries', {
@@ -151,17 +182,31 @@ export const portfolioMonitors = sqliteTable(
   ],
 );
 
-export const gatewayWorkspaces = sqliteTable('gateway_workspaces', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  plan: text('plan').notNull().default('free_local'),
-  balanceMicros: integer('balance_micros').notNull().default(1_000_000),
-  dailySpendCapMicros: integer('daily_spend_cap_micros')
-    .notNull()
-    .default(5_000_000),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-});
+export const gatewayWorkspaces = sqliteTable(
+  'gateway_workspaces',
+  {
+    id: text('id').primaryKey(),
+    ownerUserId: text('owner_user_id'),
+    name: text('name').notNull(),
+    plan: text('plan').notNull().default('free_local'),
+    balanceMicros: integer('balance_micros').notNull().default(1_000_000),
+    dailySpendCapMicros: integer('daily_spend_cap_micros')
+      .notNull()
+      .default(5_000_000),
+    freeAuditsLimit: integer('free_audits_limit').notNull().default(1),
+    freeAuditsUsed: integer('free_audits_used').notNull().default(0),
+    freeTrialsLimit: integer('free_trials_limit').notNull().default(3),
+    freeTrialsUsed: integer('free_trials_used').notNull().default(0),
+    proExpiresAt: text('pro_expires_at'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_gateway_workspaces_owner_user')
+      .on(table.ownerUserId)
+      .where(sql`${table.ownerUserId} IS NOT NULL`),
+  ],
+);
 
 export const gatewayApiKeys = sqliteTable(
   'gateway_api_keys',
@@ -244,3 +289,33 @@ export const gatewayCallLogs = sqliteTable(
     index('idx_gateway_logs_tool').on(table.toolId),
   ],
 );
+
+export const auditRuns = sqliteTable(
+  'audit_runs',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull(),
+    channelId: text('channel_id').notNull(),
+    payloadJson: text('payload_json').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_audit_runs_workspace_created').on(
+      table.workspaceId,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const trialIpClaims = sqliteTable('trial_ip_claims', {
+  ipHash: text('ip_hash').primaryKey(),
+  accountsGranted: integer('accounts_granted').notNull().default(0),
+  firstSeenAt: text('first_seen_at').notNull(),
+  lastSeenAt: text('last_seen_at').notNull(),
+});
+
+export const rateLimitBuckets = sqliteTable('rate_limit_buckets', {
+  key: text('key').primaryKey(),
+  count: integer('count').notNull(),
+  resetAtMs: integer('reset_at_ms').notNull(),
+});

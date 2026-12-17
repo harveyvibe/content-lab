@@ -446,6 +446,7 @@ export interface DemonetizationAiReview {
 }
 
 export interface DemonetizationAuditResult {
+  auditRunId?: string;
   channel: ChannelSummary;
   overallRiskScore: number;
   verdict: DemonetizationVerdict;
@@ -531,6 +532,14 @@ export interface PublishedAuditReportRecord {
   channelHandle: string | null;
   overallRiskScore: number;
   verdict: DemonetizationVerdict;
+  audit: DemonetizationAuditResult;
+  createdAt: string;
+}
+
+export interface AuditRunRecord {
+  id: string;
+  workspaceId: string;
+  channelId: string;
   audit: DemonetizationAuditResult;
   createdAt: string;
 }
@@ -662,9 +671,14 @@ export type GatewayBillingMode =
   | 'free'
   | 'local_free'
   | 'byok_free'
+  | 'free_audit'
+  | 'free_trial'
+  | 'pro_included'
   | 'credit_charged'
   | 'miss_free'
   | 'denied';
+
+export type CheckoutPackId = 'pack_5' | 'pack_20' | 'pack_50' | 'pro_monthly';
 
 export type GatewayTransport = 'rest' | 'mcp_http' | 'mcp_stdio' | 'cli' | 'web';
 
@@ -713,10 +727,16 @@ export interface ToolCatalogPublicEntry {
 
 export interface GatewayWorkspaceRecord {
   id: string;
+  ownerUserId: string | null;
   name: string;
   plan: string;
   balanceMicros: number;
   dailySpendCapMicros: number;
+  freeAuditsLimit: number;
+  freeAuditsUsed: number;
+  freeTrialsLimit: number;
+  freeTrialsUsed: number;
+  proExpiresAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -778,6 +798,8 @@ export interface GatewayExecutionMeta {
   balanceUsdDisplay: string;
   todaySpendMicros: number;
   dailySpendCapMicros: number;
+  freeAuditsRemaining: number;
+  freeTrialsRemaining: number;
   latencyMs: number;
   cacheHit: boolean;
 }

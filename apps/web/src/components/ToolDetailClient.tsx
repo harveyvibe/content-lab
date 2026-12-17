@@ -16,7 +16,7 @@ import type { ToolCatalogPublicEntry } from '@content-lab/core/client';
 type SnippetTab = 'mcp' | 'cli' | 'curl' | 'n8n';
 
 export function ToolDetailClient({ tool }: { tool: ToolCatalogPublicEntry }) {
-  const [origin, setOrigin] = useState('http://content-lab.localhost');
+  const [origin, setOrigin] = useState('');
   const [snippetTab, setSnippetTab] = useState<SnippetTab>('mcp');
   const [copied, setCopied] = useState(false);
 
@@ -39,7 +39,7 @@ export function ToolDetailClient({ tool }: { tool: ToolCatalogPublicEntry }) {
 
   const snippets: Record<SnippetTab, string> = {
     mcp: `claude mcp add --transport http content-lab ${origin}/mcp\n\n# MCP tool name: ${tool.mcpName}\n# Arguments:\n${jsonInput}`,
-    cli: `npx @content-lab/cli call ${tool.id} '${JSON.stringify(tool.sampleInput)}' --remote ${origin}`,
+    cli: `npx @content-lab/cli call ${tool.id} '${JSON.stringify(tool.sampleInput)}'${origin ? ` --remote ${origin}` : ''}`,
     curl: `curl -X POST ${origin}/api/v1/call/${tool.id} \\\n  -H "Content-Type: application/json" \\\n  -H "Authorization: Bearer YOUR_CONTENT_LAB_TOKEN" \\\n  -d '${JSON.stringify(tool.sampleInput)}'`,
     n8n: `Method: POST\nURL: ${origin}/api/v1/call/${tool.id}\nHeaders:\n  Authorization: Bearer YOUR_CONTENT_LAB_TOKEN\n  Content-Type: application/json\nBody:\n${jsonInput}`,
   };

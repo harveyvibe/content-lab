@@ -1,5 +1,6 @@
-import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
-import { ensureDbReady } from '../db/client.js';
+import { and, desc, eq, gte, isNull, or, sql } from 'drizzle-orm';
+import { isCloudMode } from '../config/runtime.js';
+import { ensureDbReady, getRawLibsqlClient } from '../db/client.js';
 import { maskSecret } from '../db/repo.js';
 import {
   gatewayApiKeys,
@@ -8,6 +9,7 @@ import {
   gatewayCreditLedger,
   gatewayWorkspaces,
 } from '../db/schema.js';
+import { formatMicroUsd } from '../format.js';
 import type {
   ByokVaultEntryRecord,
   ByokVaultProvider,
@@ -30,16 +32,69 @@ import {
 export const DEFAULT_WORKSPACE_ID = 'default';
 export const DEFAULT_STARTER_BALANCE_MICROS = 1_000_000; // $1.00
 export const DEFAULT_DAILY_SPEND_CAP_MICROS = 5_000_000; // $5.00
+export const MAX_FREE_TRIAL_ACCOUNTS_PER_IP = 2;
+
+export const FREE_AUDIT_TOOL_IDS: ReadonlySet<string> = new Set([
+  'ypp.audit_channel',
+]);
+
+export const FREE_TRIAL_TOOL_IDS: ReadonlySet<string> = new Set([
+  'youtube.search_niche_outliers',
+  'youtube.analyze_channel_outliers',
+  'youtube.get_video_breakdown',
+  'youtube.research_keywords',
+  'youtube.retention_heatmap',
+  'youtube.mine_comments',
+  'youtube.sponsor_intel',
+  'ypp.pre_publish_check',
+]);
+
+export interface ReservedExecutionHandle {
+  billingMode: GatewayBillingMode;
+  costMicros: number;
+  workspace: GatewayWorkspaceRecord;
+  toolId?: string;
+  ledgerCommitted?: boolean;
+}
+
+function mapRawWorkspaceRow(
+  row: Record<string, unknown>,
+): GatewayWorkspaceRecord {
+  return {
+    id: String(row.id),
+    ownerUserId: row.owner_user_id != null ? String(row.owner_user_id) : null,
+    name: String(row.name),
+    plan: String(row.plan),
+    balanceMicros: Number(row.balance_micros ?? 0),
+    dailySpendCapMicros: Number(
+      row.daily_spend_cap_micros ?? DEFAULT_DAILY_SPEND_CAP_MICROS,
+    ),
+    freeAuditsLimit: Number(row.free_audits_limit ?? 0),
+    freeAuditsUsed: Number(row.free_audits_used ?? 0),
+    freeTrialsLimit: Number(row.free_trials_limit ?? 0),
+    freeTrialsUsed: Number(row.free_trials_used ?? 0),
+    proExpiresAt:
+      row.pro_expires_at != null ? String(row.pro_expires_at) : null,
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
 
 function mapWorkspaceRow(
   row: typeof gatewayWorkspaces.$inferSelect,
 ): GatewayWorkspaceRecord {
   return {
     id: row.id,
+    ownerUserId: row.ownerUserId ?? null,
     name: row.name,
     plan: row.plan,
     balanceMicros: row.balanceMicros,
     dailySpendCapMicros: row.dailySpendCapMicros,
+    freeAuditsLimit: row.freeAuditsLimit,
+    freeAuditsUsed: row.freeAuditsUsed,
+    freeTrialsLimit: row.freeTrialsLimit,
+    freeTrialsUsed: row.freeTrialsUsed,
+    proExpiresAt: row.proExpiresAt ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -89,40 +144,52 @@ export async function ensureWorkspace(
   }
 
   const now = new Date().toISOString();
+  const cloud = isCloudMode();
+  const starterBalance = cloud ? 0 : DEFAULT_STARTER_BALANCE_MICROS;
+  const plan = cloud ? 'free_trial' : 'free_local';
+
   await db
     .insert(gatewayWorkspaces)
     .values({
       id: workspaceId,
+      ownerUserId: null,
       name,
-      plan: 'free_local',
-      balanceMicros: DEFAULT_STARTER_BALANCE_MICROS,
+      plan,
+      balanceMicros: starterBalance,
       dailySpendCapMicros: DEFAULT_DAILY_SPEND_CAP_MICROS,
+      freeAuditsLimit: 0,
+      freeAuditsUsed: 0,
+      freeTrialsLimit: 0,
+      freeTrialsUsed: 0,
+      proExpiresAt: null,
       createdAt: now,
       updatedAt: now,
     })
     .onConflictDoNothing();
 
-  const refId = `starter:${workspaceId}`;
-  const existingGrant = await db
-    .select({ id: gatewayCreditLedger.id })
-    .from(gatewayCreditLedger)
-    .where(eq(gatewayCreditLedger.referenceId, refId))
-    .limit(1);
+  if (starterBalance > 0) {
+    const refId = `starter:${workspaceId}`;
+    const existingGrant = await db
+      .select({ id: gatewayCreditLedger.id })
+      .from(gatewayCreditLedger)
+      .where(eq(gatewayCreditLedger.referenceId, refId))
+      .limit(1);
 
-  if (existingGrant.length === 0) {
-    await db
-      .insert(gatewayCreditLedger)
-      .values({
-        workspaceId,
-        entryType: 'starter_grant',
-        amountMicros: DEFAULT_STARTER_BALANCE_MICROS,
-        balanceAfterMicros: DEFAULT_STARTER_BALANCE_MICROS,
-        toolId: null,
-        referenceId: refId,
-        description: 'Initial $1.00 starter credit grant',
-        createdAt: now,
-      })
-      .onConflictDoNothing();
+    if (existingGrant.length === 0) {
+      await db
+        .insert(gatewayCreditLedger)
+        .values({
+          workspaceId,
+          entryType: 'starter_grant',
+          amountMicros: starterBalance,
+          balanceAfterMicros: starterBalance,
+          toolId: null,
+          referenceId: refId,
+          description: 'Initial $1.00 starter credit grant',
+          createdAt: now,
+        })
+        .onConflictDoNothing();
+    }
   }
 
   const rows = await db
@@ -131,6 +198,112 @@ export async function ensureWorkspace(
     .where(eq(gatewayWorkspaces.id, workspaceId))
     .limit(1);
   return mapWorkspaceRow(rows[0]!);
+}
+
+export async function ensureUserWorkspace(
+  userId: string,
+  name: string,
+  clientIpHash?: string | null,
+): Promise<GatewayWorkspaceRecord> {
+  const db = await ensureDbReady();
+  const workspaceId = `ws_user_${userId}`;
+
+  const existing = await db
+    .select()
+    .from(gatewayWorkspaces)
+    .where(
+      or(
+        eq(gatewayWorkspaces.id, workspaceId),
+        eq(gatewayWorkspaces.ownerUserId, userId),
+      ),
+    )
+    .limit(1);
+
+  if (existing[0]) {
+    return mapWorkspaceRow(existing[0]);
+  }
+
+  const now = new Date().toISOString();
+  const normalizedIpHash = clientIpHash?.trim() || null;
+  let grantFreeTrial = true;
+
+  if (normalizedIpHash) {
+    const raw = getRawLibsqlClient();
+    await raw.execute({
+      sql: `
+        INSERT INTO trial_ip_claims (ip_hash, accounts_granted, first_seen_at, last_seen_at)
+        VALUES (?, 0, ?, ?)
+        ON CONFLICT(ip_hash) DO NOTHING;
+      `,
+      args: [normalizedIpHash, now, now],
+    });
+    const claimRes = await raw.execute({
+      sql: `
+        UPDATE trial_ip_claims
+        SET accounts_granted = accounts_granted + 1,
+            last_seen_at = ?
+        WHERE ip_hash = ? AND accounts_granted < ?
+        RETURNING accounts_granted;
+      `,
+      args: [now, normalizedIpHash, MAX_FREE_TRIAL_ACCOUNTS_PER_IP],
+    });
+    grantFreeTrial = claimRes.rows.length > 0;
+  }
+
+  await db
+    .insert(gatewayWorkspaces)
+    .values({
+      id: workspaceId,
+      ownerUserId: userId,
+      name: name.trim() || 'Creator Workspace',
+      plan: 'free_trial',
+      balanceMicros: 0,
+      dailySpendCapMicros: DEFAULT_DAILY_SPEND_CAP_MICROS,
+      freeAuditsLimit: grantFreeTrial ? 1 : 0,
+      freeAuditsUsed: 0,
+      freeTrialsLimit: grantFreeTrial ? 3 : 0,
+      freeTrialsUsed: 0,
+      proExpiresAt: null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+
+  const rows = await db
+    .select()
+    .from(gatewayWorkspaces)
+    .where(
+      or(
+        eq(gatewayWorkspaces.id, workspaceId),
+        eq(gatewayWorkspaces.ownerUserId, userId),
+      ),
+    )
+    .limit(1);
+  return mapWorkspaceRow(rows[0]!);
+}
+
+export async function setWorkspaceProStatus(
+  workspaceId: string,
+  proExpiresAt: string | null,
+): Promise<GatewayWorkspaceRecord> {
+  const ws = await ensureWorkspace(workspaceId);
+  const db = await ensureDbReady();
+  const now = new Date().toISOString();
+  const fallbackPlan =
+    !isCloudMode() && ws.id === DEFAULT_WORKSPACE_ID && !ws.ownerUserId
+      ? 'free_local'
+      : 'free_trial';
+
+  await db
+    .update(gatewayWorkspaces)
+    .set({
+      plan: proExpiresAt ? 'pro' : fallbackPlan,
+      proExpiresAt,
+      updatedAt: now,
+    })
+    .where(eq(gatewayWorkspaces.id, ws.id));
+
+  return getWorkspace(ws.id);
 }
 
 export async function getWorkspace(
@@ -418,57 +591,376 @@ export async function creditWorkspace(input: {
     throw new Error('Credit amount must be positive.');
   }
 
-  let workspace = await ensureWorkspace(workspaceId);
-  const db = await ensureDbReady();
-
-  if (input.referenceId) {
-    const existingRef = await db
-      .select({ id: gatewayCreditLedger.id })
-      .from(gatewayCreditLedger)
-      .where(eq(gatewayCreditLedger.referenceId, input.referenceId))
-      .limit(1);
-    if (existingRef.length > 0) {
-      return { workspace, duplicate: true, creditedMicros: 0 };
-    }
-  }
-
+  const workspace = await ensureWorkspace(workspaceId);
+  await ensureDbReady();
+  const raw = getRawLibsqlClient();
   const now = new Date().toISOString();
-  const nextBalance = workspace.balanceMicros + amount;
 
+  const tx = await raw.transaction('write');
   try {
-    await db.insert(gatewayCreditLedger).values({
-      workspaceId,
-      entryType: input.entryType,
-      amountMicros: amount,
-      balanceAfterMicros: nextBalance,
-      toolId: null,
-      referenceId: input.referenceId ?? null,
-      description: input.description,
-      createdAt: now,
+    if (input.referenceId) {
+      const existingRef = await tx.execute({
+        sql: 'SELECT id FROM gateway_credit_ledger WHERE reference_id = ? LIMIT 1;',
+        args: [input.referenceId],
+      });
+      if (existingRef.rows.length > 0) {
+        await tx.rollback();
+        return {
+          workspace: await getWorkspace(workspaceId),
+          duplicate: true,
+          creditedMicros: 0,
+        };
+      }
+    }
+
+    const updatedRes = await tx.execute({
+      sql: `
+        UPDATE gateway_workspaces
+        SET balance_micros = balance_micros + ?,
+            updated_at = ?
+        WHERE id = ?
+        RETURNING *;
+      `,
+      args: [amount, now, workspaceId],
     });
+
+    const updatedWs = updatedRes.rows[0]
+      ? mapRawWorkspaceRow(updatedRes.rows[0] as Record<string, unknown>)
+      : { ...workspace, balanceMicros: workspace.balanceMicros + amount };
+
+    await tx.execute({
+      sql: `
+        INSERT INTO gateway_credit_ledger (
+          workspace_id,
+          entry_type,
+          amount_micros,
+          balance_after_micros,
+          tool_id,
+          reference_id,
+          description,
+          created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+      `,
+      args: [
+        workspaceId,
+        input.entryType,
+        amount,
+        updatedWs.balanceMicros,
+        null,
+        input.referenceId ?? null,
+        input.description,
+        now,
+      ],
+    });
+
+    await tx.commit();
+    return {
+      workspace: updatedWs,
+      duplicate: false,
+      creditedMicros: amount,
+    };
   } catch (err) {
-    // Handle unique index race if identical referenceId arrives concurrently
+    await tx.rollback().catch(() => {});
     if (
       input.referenceId &&
       err instanceof Error &&
       /unique/i.test(err.message)
     ) {
-      workspace = await getWorkspace(workspaceId);
-      return { workspace, duplicate: true, creditedMicros: 0 };
+      return {
+        workspace: await getWorkspace(workspaceId),
+        duplicate: true,
+        creditedMicros: 0,
+      };
     }
     throw err;
   }
+}
 
-  await db
-    .update(gatewayWorkspaces)
-    .set({ balanceMicros: nextBalance, updatedAt: now })
-    .where(eq(gatewayWorkspaces.id, workspaceId));
+export async function reserveWorkspaceExecution(input: {
+  workspaceId: string;
+  toolId: string;
+  priceUsdMicros: number;
+  byokFreeEligible: boolean;
+  hasVaultOrLocalByok: boolean;
+  allowFreeQuota: boolean;
+  isFreeAction?: boolean;
+}): Promise<
+  | { ok: true; reservation: ReservedExecutionHandle }
+  | { ok: false; status: 402 | 429; code: string; error: string }
+> {
+  await ensureDbReady();
+  let ws = await ensureWorkspace(input.workspaceId);
+
+  if (input.priceUsdMicros === 0 || input.isFreeAction) {
+    return {
+      ok: true,
+      reservation: {
+        billingMode: 'free',
+        costMicros: 0,
+        workspace: ws,
+        toolId: input.toolId,
+      },
+    };
+  }
+
+  if (input.byokFreeEligible && input.hasVaultOrLocalByok) {
+    return {
+      ok: true,
+      reservation: {
+        billingMode: 'byok_free',
+        costMicros: 0,
+        workspace: ws,
+        toolId: input.toolId,
+      },
+    };
+  }
+
+  const isProActive =
+    ws.plan === 'pro' &&
+    Boolean(ws.proExpiresAt) &&
+    !Number.isNaN(Date.parse(ws.proExpiresAt!)) &&
+    Date.parse(ws.proExpiresAt!) > Date.now();
+
+  if (isProActive) {
+    return {
+      ok: true,
+      reservation: {
+        billingMode: 'pro_included',
+        costMicros: 0,
+        workspace: ws,
+        toolId: input.toolId,
+      },
+    };
+  }
+
+  const raw = getRawLibsqlClient();
+  const now = new Date().toISOString();
+
+  if (input.allowFreeQuota && FREE_AUDIT_TOOL_IDS.has(input.toolId)) {
+    const auditRes = await raw.execute({
+      sql: `
+        UPDATE gateway_workspaces
+        SET free_audits_used = free_audits_used + 1,
+            updated_at = ?
+        WHERE id = ? AND free_audits_used < free_audits_limit
+        RETURNING *;
+      `,
+      args: [now, ws.id],
+    });
+    if (auditRes.rows[0]) {
+      return {
+        ok: true,
+        reservation: {
+          billingMode: 'free_audit',
+          costMicros: 0,
+          workspace: mapRawWorkspaceRow(
+            auditRes.rows[0] as Record<string, unknown>,
+          ),
+          toolId: input.toolId,
+        },
+      };
+    }
+  }
+
+  if (input.allowFreeQuota && FREE_TRIAL_TOOL_IDS.has(input.toolId)) {
+    const trialRes = await raw.execute({
+      sql: `
+        UPDATE gateway_workspaces
+        SET free_trials_used = free_trials_used + 1,
+            updated_at = ?
+        WHERE id = ? AND free_trials_used < free_trials_limit
+        RETURNING *;
+      `,
+      args: [now, ws.id],
+    });
+    if (trialRes.rows[0]) {
+      return {
+        ok: true,
+        reservation: {
+          billingMode: 'free_trial',
+          costMicros: 0,
+          workspace: mapRawWorkspaceRow(
+            trialRes.rows[0] as Record<string, unknown>,
+          ),
+          toolId: input.toolId,
+        },
+      };
+    }
+  }
+
+  const price = Math.max(0, Math.round(input.priceUsdMicros));
+  const todaySpendMicros = await getTodaySpendMicros(ws.id);
+  if (todaySpendMicros + price > ws.dailySpendCapMicros) {
+    return {
+      ok: false,
+      status: 429,
+      code: 'DAILY_SPEND_CAP_EXCEEDED',
+      error: `Daily spend cap reached (${formatMicroUsd(todaySpendMicros)} / ${formatMicroUsd(ws.dailySpendCapMicros)}). Adjust your cap in /console.`,
+    };
+  }
+
+  const debitRes = await raw.execute({
+    sql: `
+      UPDATE gateway_workspaces
+      SET balance_micros = balance_micros - ?,
+          updated_at = ?
+      WHERE id = ? AND balance_micros >= ?
+      RETURNING *;
+    `,
+    args: [price, now, ws.id, price],
+  });
+
+  if (debitRes.rows[0]) {
+    return {
+      ok: true,
+      reservation: {
+        billingMode: 'credit_charged',
+        costMicros: price,
+        workspace: mapRawWorkspaceRow(
+          debitRes.rows[0] as Record<string, unknown>,
+        ),
+        toolId: input.toolId,
+        ledgerCommitted: false,
+      },
+    };
+  }
+
+  ws = await getWorkspace(ws.id);
+  if (
+    FREE_AUDIT_TOOL_IDS.has(input.toolId) &&
+    (ws.freeAuditsLimit > 0 || ws.plan === 'free_trial')
+  ) {
+    return {
+      ok: false,
+      status: 402,
+      code: 'FREE_AUDIT_EXHAUSTED',
+      error:
+        'Your 1 lifetime free YPP Channel Audit has been used (free trials never reset daily). Top up credits or upgrade to Creator Pro to continue.',
+    };
+  }
+
+  if (
+    FREE_TRIAL_TOOL_IDS.has(input.toolId) &&
+    (ws.freeTrialsLimit > 0 || ws.plan === 'free_trial')
+  ) {
+    return {
+      ok: false,
+      status: 402,
+      code: 'TRIAL_EXHAUSTED',
+      error:
+        'Your 3 lifetime free research trials have been used (free trials never reset daily). Top up credits or upgrade to Creator Pro to continue.',
+    };
+  }
 
   return {
-    workspace: await getWorkspace(workspaceId),
-    duplicate: false,
-    creditedMicros: amount,
+    ok: false,
+    status: 402,
+    code: 'INSUFFICIENT_CREDITS',
+    error: `Insufficient credits: balance ${formatMicroUsd(ws.balanceMicros)} < tool price ${formatMicroUsd(price)}. Top up in /console.`,
   };
+}
+
+export async function refundWorkspaceReservation(
+  reservation: ReservedExecutionHandle,
+): Promise<GatewayWorkspaceRecord> {
+  await ensureDbReady();
+  const raw = getRawLibsqlClient();
+  const now = new Date().toISOString();
+
+  if (reservation.billingMode === 'free_audit') {
+    const res = await raw.execute({
+      sql: `
+        UPDATE gateway_workspaces
+        SET free_audits_used = MAX(0, free_audits_used - 1),
+            updated_at = ?
+        WHERE id = ?
+        RETURNING *;
+      `,
+      args: [now, reservation.workspace.id],
+    });
+    return res.rows[0]
+      ? mapRawWorkspaceRow(res.rows[0] as Record<string, unknown>)
+      : getWorkspace(reservation.workspace.id);
+  }
+
+  if (reservation.billingMode === 'free_trial') {
+    const res = await raw.execute({
+      sql: `
+        UPDATE gateway_workspaces
+        SET free_trials_used = MAX(0, free_trials_used - 1),
+            updated_at = ?
+        WHERE id = ?
+        RETURNING *;
+      `,
+      args: [now, reservation.workspace.id],
+    });
+    return res.rows[0]
+      ? mapRawWorkspaceRow(res.rows[0] as Record<string, unknown>)
+      : getWorkspace(reservation.workspace.id);
+  }
+
+  if (
+    reservation.billingMode === 'credit_charged' &&
+    reservation.costMicros > 0
+  ) {
+    const res = await raw.execute({
+      sql: `
+        UPDATE gateway_workspaces
+        SET balance_micros = balance_micros + ?,
+            updated_at = ?
+        WHERE id = ?
+        RETURNING *;
+      `,
+      args: [reservation.costMicros, now, reservation.workspace.id],
+    });
+    const updated = res.rows[0]
+      ? mapRawWorkspaceRow(res.rows[0] as Record<string, unknown>)
+      : await getWorkspace(reservation.workspace.id);
+
+    if (reservation.ledgerCommitted) {
+      const db = await ensureDbReady();
+      await db.insert(gatewayCreditLedger).values({
+        workspaceId: reservation.workspace.id,
+        entryType: 'refund',
+        amountMicros: reservation.costMicros,
+        balanceAfterMicros: updated.balanceMicros,
+        toolId: reservation.toolId ?? null,
+        referenceId: null,
+        description: 'Refunded failed or miss execution',
+        createdAt: now,
+      });
+    }
+    return updated;
+  }
+
+  return getWorkspace(reservation.workspace.id);
+}
+
+export async function commitWorkspaceCreditLedger(
+  reservation: ReservedExecutionHandle,
+  description: string,
+): Promise<void> {
+  if (
+    reservation.billingMode !== 'credit_charged' ||
+    reservation.costMicros <= 0 ||
+    reservation.ledgerCommitted
+  ) {
+    return;
+  }
+
+  const db = await ensureDbReady();
+  const now = new Date().toISOString();
+  await db.insert(gatewayCreditLedger).values({
+    workspaceId: reservation.workspace.id,
+    entryType: 'tool_charge',
+    amountMicros: -reservation.costMicros,
+    balanceAfterMicros: reservation.workspace.balanceMicros,
+    toolId: reservation.toolId ?? null,
+    referenceId: null,
+    description,
+    createdAt: now,
+  });
+  reservation.ledgerCommitted = true;
 }
 
 export async function getTodaySpendMicros(

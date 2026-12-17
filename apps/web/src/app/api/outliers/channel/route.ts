@@ -1,8 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { hybridYouTube } from '@content-lab/core';
+import { executeGatewayTool, hybridYouTube } from '@content-lab/core';
+import {
+  buildGatewayFailureResponse,
+  buildGatewayMetaHeaders,
+  resolveWebRequestContext,
+  resolveWorkspaceYouTubeKey,
+} from '@/lib/cloud-guard';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const querySchema = z.object({
   input: z.string().trim().min(1, 'Channel @handle, URL, or UC... ID is required'),
@@ -18,6 +25,12 @@ const querySchema = z.object({
 });
 
 export async function GET(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'outliers_channel',
+    rateLimitMax: 30,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const raw = Object.fromEntries(req.nextUrl.searchParams.entries());
     const parsed = querySchema.safeParse(raw);
@@ -28,13 +41,59 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const result = await hybridYouTube.getChannelBreakdown(parsed.data.input, {
-      limit: parsed.data.limit,
-      includeShorts: parsed.data.includeShorts,
-      forceRefresh: parsed.data.refresh,
+    if (!auth.ctx.cloudMode) {
+      const result = await hybridYouTube.getChannelBreakdown(
+        parsed.data.input,
+        {
+          limit: parsed.data.limit,
+          includeShorts: parsed.data.includeShorts,
+          forceRefresh: parsed.data.refresh,
+          workspaceId: auth.ctx.workspaceId,
+        },
+      );
+      return NextResponse.json(result);
+    }
+
+    const gatewayRes = await executeGatewayTool({
+      toolId: 'youtube.analyze_channel_outliers',
+      input: {
+        channel: parsed.data.input,
+        limit: Math.min(parsed.data.limit, 50),
+        includeShorts: parsed.data.includeShorts,
+      },
+      transport: 'web',
+      workspaceId: auth.ctx.workspaceId,
+      authToken: auth.ctx.authToken,
+      enforceBilling: true,
+      handlerOverride: async () => {
+        const youtubeApiKeyOverride = await resolveWorkspaceYouTubeKey(
+          auth.ctx.workspaceId,
+        );
+        const result = await hybridYouTube.getChannelBreakdown(
+          parsed.data.input,
+          {
+            limit: parsed.data.limit,
+            includeShorts: parsed.data.includeShorts,
+            forceRefresh: parsed.data.refresh,
+            workspaceId: auth.ctx.workspaceId,
+            youtubeApiKeyOverride,
+          },
+        );
+        return {
+          data: result,
+          isMiss: result.videos.length === 0,
+          cacheHit: result.sourceUsed === 'cache',
+        };
+      },
     });
 
-    return NextResponse.json(result);
+    if (!gatewayRes.ok) {
+      return buildGatewayFailureResponse(gatewayRes);
+    }
+
+    return NextResponse.json(gatewayRes.data, {
+      headers: buildGatewayMetaHeaders(gatewayRes.meta),
+    });
   } catch (err) {
     return NextResponse.json(
       {
