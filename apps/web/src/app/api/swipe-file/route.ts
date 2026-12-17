@@ -8,8 +8,13 @@ import {
   saveOutlier,
   updateSavedOutlier,
 } from '@content-lab/core';
+import {
+  resolveWebRequestContext,
+  resolveWorkspaceYouTubeKey,
+} from '@/lib/cloud-guard';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const saveSchema = z.object({
   videoId: z.string().min(1),
@@ -25,9 +30,15 @@ const patchSchema = z.object({
   tags: z.array(z.string().trim().min(1)).max(20).optional(),
 });
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'swipe_file_read',
+    rateLimitMax: 60,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
-    const items = await listSavedOutliers();
+    const items = await listSavedOutliers(auth.ctx.workspaceId);
     return NextResponse.json({ items });
   } catch (err) {
     return NextResponse.json(
@@ -38,6 +49,12 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'swipe_file_write',
+    rateLimitMax: 30,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const parsed = saveSchema.safeParse(await req.json());
     if (!parsed.success) {
@@ -52,18 +69,25 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid videoId' }, { status: 400 });
     }
 
+    const wsId = auth.ctx.workspaceId;
     let channelId = parsed.data.channelId;
     let outlierScore = parsed.data.outlierScore;
 
     if (!channelId || outlierScore === undefined) {
+      const youtubeApiKeyOverride = auth.ctx.cloudMode
+        ? await resolveWorkspaceYouTubeKey(wsId)
+        : undefined;
       const detail = await hybridYouTube.getVideoDetail(cleanId, {
         includeTranscript: false,
+        workspaceId: wsId,
+        youtubeApiKeyOverride,
       });
       channelId = detail.enriched.video.channelId;
       outlierScore = detail.enriched.outlier.outlierScore;
     }
 
     const saved = await saveOutlier({
+      workspaceId: wsId,
       videoId: cleanId,
       channelId,
       outlierScore,
@@ -81,6 +105,12 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'swipe_file_write',
+    rateLimitMax: 30,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const parsed = patchSchema.safeParse(await req.json());
     if (!parsed.success) {
@@ -91,6 +121,7 @@ export async function PATCH(req: NextRequest) {
     }
 
     const updated = await updateSavedOutlier({
+      workspaceId: auth.ctx.workspaceId,
       videoId: parsed.data.videoId,
       notes: parsed.data.notes,
       tags: parsed.data.tags,
@@ -112,6 +143,12 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'swipe_file_write',
+    rateLimitMax: 30,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const videoId = req.nextUrl.searchParams.get('videoId');
     if (!videoId) {
@@ -120,7 +157,7 @@ export async function DELETE(req: NextRequest) {
         { status: 400 },
       );
     }
-    const removed = await removeSavedOutlier(videoId);
+    const removed = await removeSavedOutlier(videoId, auth.ctx.workspaceId);
     return NextResponse.json({ removed, videoId });
   } catch (err) {
     return NextResponse.json(

@@ -1,8 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { hybridYouTube } from '@content-lab/core';
+import {
+  executeGatewayTool,
+  hybridYouTube,
+  saveAuditRun,
+} from '@content-lab/core';
+import {
+  buildGatewayFailureResponse,
+  buildGatewayMetaHeaders,
+  resolveWebRequestContext,
+  resolveWorkspaceYouTubeKey,
+} from '@/lib/cloud-guard';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const getQuerySchema = z.object({
   input: z
@@ -34,7 +45,81 @@ const postBodySchema = z.object({
   forceRefresh: z.boolean().optional().default(false),
 });
 
+async function executeDemonetizationAudit(params: {
+  workspaceId: string;
+  cloudMode: boolean;
+  authToken: string | null;
+  channelInput: string;
+  includeThumbnails: boolean;
+  includeTranscripts: boolean;
+  includeAiReview: boolean;
+  forceRefresh: boolean;
+}): Promise<NextResponse> {
+  if (!params.cloudMode) {
+    const audit = await hybridYouTube.auditChannelDemonetization(
+      params.channelInput,
+      {
+        includeThumbnails: params.includeThumbnails,
+        includeTranscripts: params.includeTranscripts,
+        includeAiReview: params.includeAiReview,
+        forceRefresh: params.forceRefresh,
+        workspaceId: params.workspaceId,
+      },
+    );
+    const run = await saveAuditRun(audit, params.workspaceId);
+    return NextResponse.json({ ...audit, auditRunId: run.id });
+  }
+
+  const gatewayRes = await executeGatewayTool({
+    toolId: 'ypp.audit_channel',
+    input: {
+      channel: params.channelInput,
+      includeThumbnails: params.includeThumbnails,
+      includeTranscripts: params.includeTranscripts,
+      includeAiReview: params.includeAiReview,
+    },
+    transport: 'web',
+    workspaceId: params.workspaceId,
+    authToken: params.authToken,
+    enforceBilling: true,
+    handlerOverride: async () => {
+      const youtubeApiKeyOverride = await resolveWorkspaceYouTubeKey(
+        params.workspaceId,
+      );
+      const audit = await hybridYouTube.auditChannelDemonetization(
+        params.channelInput,
+        {
+          includeThumbnails: params.includeThumbnails,
+          includeTranscripts: params.includeTranscripts,
+          includeAiReview: params.includeAiReview,
+          forceRefresh: params.forceRefresh,
+          workspaceId: params.workspaceId,
+          youtubeApiKeyOverride,
+        },
+      );
+      const run = await saveAuditRun(audit, params.workspaceId);
+      return { data: { ...audit, auditRunId: run.id } };
+    },
+  });
+
+  if (!gatewayRes.ok) {
+    return buildGatewayFailureResponse(gatewayRes, {
+      mapNotConfiguredTo400: true,
+    });
+  }
+
+  return NextResponse.json(gatewayRes.data, {
+    headers: buildGatewayMetaHeaders(gatewayRes.meta),
+  });
+}
+
 export async function GET(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'demonetization_audit',
+    rateLimitMax: 30,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const raw = Object.fromEntries(req.nextUrl.searchParams.entries());
     const parsed = getQuerySchema.safeParse(raw);
@@ -45,16 +130,16 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const audit = await hybridYouTube.auditChannelDemonetization(
-      parsed.data.input,
-      {
-        includeThumbnails: parsed.data.includeThumbnails,
-        includeTranscripts: parsed.data.includeTranscripts,
-        forceRefresh: parsed.data.refresh,
-      },
-    );
-
-    return NextResponse.json(audit);
+    return await executeDemonetizationAudit({
+      workspaceId: auth.ctx.workspaceId,
+      cloudMode: auth.ctx.cloudMode,
+      authToken: auth.ctx.authToken,
+      channelInput: parsed.data.input,
+      includeThumbnails: parsed.data.includeThumbnails,
+      includeTranscripts: parsed.data.includeTranscripts,
+      includeAiReview: false,
+      forceRefresh: parsed.data.refresh,
+    });
   } catch (err) {
     return NextResponse.json(
       {
@@ -69,6 +154,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'demonetization_audit',
+    rateLimitMax: 30,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     const parsed = postBodySchema.safeParse(body);
@@ -79,17 +170,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const audit = await hybridYouTube.auditChannelDemonetization(
-      parsed.data.input,
-      {
-        includeThumbnails: parsed.data.includeThumbnails,
-        includeTranscripts: parsed.data.includeTranscripts,
-        includeAiReview: parsed.data.includeAiReview,
-        forceRefresh: parsed.data.forceRefresh,
-      },
-    );
-
-    return NextResponse.json(audit);
+    return await executeDemonetizationAudit({
+      workspaceId: auth.ctx.workspaceId,
+      cloudMode: auth.ctx.cloudMode,
+      authToken: auth.ctx.authToken,
+      channelInput: parsed.data.input,
+      includeThumbnails: parsed.data.includeThumbnails,
+      includeTranscripts: parsed.data.includeTranscripts,
+      includeAiReview: parsed.data.includeAiReview,
+      forceRefresh: parsed.data.forceRefresh,
+    });
   } catch (err) {
     const message =
       err instanceof Error

@@ -1,22 +1,68 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { hybridYouTube } from '@content-lab/core';
+import { executeGatewayTool, hybridYouTube } from '@content-lab/core';
+import {
+  buildGatewayFailureResponse,
+  buildGatewayMetaHeaders,
+  resolveWebRequestContext,
+  resolveWorkspaceYouTubeKey,
+} from '@/lib/cloud-guard';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  const auth = await resolveWebRequestContext(req, {
+    rateLimitBucket: 'video_detail',
+    rateLimitMax: 30,
+  });
+  if (!auth.ok) return auth.response;
+
   try {
     const { id } = await context.params;
     const includeTranscript =
       req.nextUrl.searchParams.get('includeTranscript') !== 'false';
 
-    const detail = await hybridYouTube.getVideoDetail(id, {
-      includeTranscript,
+    if (!auth.ctx.cloudMode) {
+      const detail = await hybridYouTube.getVideoDetail(id, {
+        includeTranscript,
+        workspaceId: auth.ctx.workspaceId,
+      });
+      return NextResponse.json(detail);
+    }
+
+    const gatewayRes = await executeGatewayTool({
+      toolId: 'youtube.get_video_breakdown',
+      input: {
+        video: id,
+        includeTranscript,
+      },
+      transport: 'web',
+      workspaceId: auth.ctx.workspaceId,
+      authToken: auth.ctx.authToken,
+      enforceBilling: true,
+      handlerOverride: async () => {
+        const youtubeApiKeyOverride = await resolveWorkspaceYouTubeKey(
+          auth.ctx.workspaceId,
+        );
+        const detail = await hybridYouTube.getVideoDetail(id, {
+          includeTranscript,
+          workspaceId: auth.ctx.workspaceId,
+          youtubeApiKeyOverride,
+        });
+        return { data: detail };
+      },
     });
 
-    return NextResponse.json(detail);
+    if (!gatewayRes.ok) {
+      return buildGatewayFailureResponse(gatewayRes);
+    }
+
+    return NextResponse.json(gatewayRes.data, {
+      headers: buildGatewayMetaHeaders(gatewayRes.meta),
+    });
   } catch (err) {
     return NextResponse.json(
       {
