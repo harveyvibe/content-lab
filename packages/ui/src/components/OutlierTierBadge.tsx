@@ -1,11 +1,11 @@
-import * as React from 'react';
+﻿import * as React from 'react';
 import { Flame } from 'lucide-react';
 import {
   formatMultiplier,
   getOutlierTierMeta,
   type OutlierTier,
 } from '@content-lab/core/client';
-import { cn } from '../lib/cn.js';
+import { cn } from '../lib/cn';
 
 const TIER_STYLE_VARS: Record<
   OutlierTier,
@@ -67,7 +67,7 @@ export function OutlierTierBadge({
     >
       {showIcon && <Flame className="h-3.5 w-3.5 shrink-0" />}
       {score !== undefined ? formatMultiplier(score) : meta.thresholdLabel}
-      {showLabel ? <span className="font-semibold">· {meta.label}</span> : null}
+      {showLabel ? <span className="font-semibold">Â· {meta.label}</span> : null}
     </span>
   );
 }

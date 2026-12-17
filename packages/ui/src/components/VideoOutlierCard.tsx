@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import Link from 'next/link';
 import { useState } from 'react';
@@ -16,7 +16,7 @@ import {
   getOutlierTierMeta,
   type EnrichedVideo,
 } from '@content-lab/core/client';
-import { OutlierTierBadge } from './OutlierTierBadge.js';
+import { OutlierTierBadge } from './OutlierTierBadge';
 
 export interface VideoOutlierCardProps {
   item: EnrichedVideo;

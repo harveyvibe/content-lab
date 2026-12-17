@@ -1,7 +1,7 @@
-export { cn } from './lib/cn.js';
+﻿export { cn } from './lib/cn';
 
-export { Button, buttonVariants, type ButtonProps } from './components/Button.js';
-export { Badge, badgeVariants, type BadgeProps } from './components/Badge.js';
+export { Button, buttonVariants, type ButtonProps } from './components/Button';
+export { Badge, badgeVariants, type BadgeProps } from './components/Badge';
 export {
   Card,
   CardContent,
@@ -9,7 +9,7 @@ export {
   CardFooter,
   CardHeader,
   CardTitle,
-} from './components/Card.js';
+} from './components/Card';
 export {
   Dialog,
   DialogClose,
@@ -21,13 +21,13 @@ export {
   DialogPortal,
   DialogTitle,
   DialogTrigger,
-} from './components/Dialog.js';
+} from './components/Dialog';
 export {
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-} from './components/Tabs.js';
+} from './components/Tabs';
 export {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,26 +37,26 @@ export {
   DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from './components/DropdownMenu.js';
-export { Toaster, toast } from './components/Toaster.js';
+} from './components/DropdownMenu';
+export { Toaster, toast } from './components/Toaster';
 export {
   OutlierTierBadge,
   type OutlierTierBadgeProps,
-} from './components/OutlierTierBadge.js';
+} from './components/OutlierTierBadge';
 
 export {
   VideoOutlierCard,
   type VideoOutlierCardProps,
-} from './components/VideoOutlierCard.js';
+} from './components/VideoOutlierCard';
 export {
   ChannelChart,
   type ChannelChartProps,
-} from './components/ChannelChart.js';
+} from './components/ChannelChart';
 export {
   AiAnalysisPanel,
   type AiAnalysisPanelProps,
-} from './components/AiAnalysisPanel.js';
+} from './components/AiAnalysisPanel';
 export {
   VideoStudioClient,
   type VideoStudioClientProps,
-} from './components/VideoStudioClient.js';
+} from './components/VideoStudioClient';

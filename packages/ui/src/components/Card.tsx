@@ -1,5 +1,5 @@
-import * as React from 'react';
-import { cn } from '../lib/cn.js';
+﻿import * as React from 'react';
+import { cn } from '../lib/cn';
 
 export const Card = React.forwardRef<
   HTMLDivElement,
