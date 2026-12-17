@@ -1,63 +1,30 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createClient, type Client } from '@libsql/client';
 import { drizzle, type LibSQLDatabase } from 'drizzle-orm/libsql';
+import {
+  resolveDatabaseConfig,
+  toLibsqlFileUrl,
+} from '../config/runtime.js';
 import * as schema from './schema.js';
 
 export type ContentLabDb = LibSQLDatabase<typeof schema>;
 
 let activeClient: Client | null = null;
 let activeDb: ContentLabDb | null = null;
-let activeDbPath: string | null = null;
+let activeClientKey: string | null = null;
 let readyPromise: Promise<void> | null = null;
 
-function findRepoRoot(startDir: string): string | null {
-  let current = path.resolve(startDir);
-  for (let i = 0; i < 8; i += 1) {
-    const pkgPath = path.join(current, 'package.json');
-    if (fs.existsSync(pkgPath)) {
-      try {
-        const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {
-          name?: string;
-        };
-        if (parsed.name === 'content-lab') {
-          return current;
-        }
-      } catch {
-        // Continue walking up
-      }
-    }
-    const parent = path.dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-  return null;
-}
-
 export function resolveDbPath(): string {
-  const override = process.env.CONTENT_LAB_DB_PATH?.trim();
-  if (override) {
-    if (override === ':memory:') return ':memory:';
-    return path.resolve(override);
-  }
-
-  const repoRoot = findRepoRoot(process.cwd());
-  if (repoRoot) {
-    return path.join(repoRoot, 'data', 'content-lab.db');
-  }
-
-  return path.join(os.homedir(), '.content-lab', 'content-lab.db');
+  return resolveDatabaseConfig().displayPath;
 }
 
-export function toLibsqlFileUrl(dbPath: string): string {
-  if (dbPath === ':memory:') return ':memory:';
-  return `file:${dbPath.replace(/\\/g, '/')}`;
-}
+export { toLibsqlFileUrl };
 
 export function getRawLibsqlClient(): Client {
-  const resolved = resolveDbPath();
-  if (activeClient && activeDbPath === resolved) {
+  const cfg = resolveDatabaseConfig();
+  const cacheKey = `${cfg.url}|${cfg.authToken ?? ''}`;
+  if (activeClient && activeClientKey === cacheKey) {
     return activeClient;
   }
 
@@ -65,30 +32,35 @@ export function getRawLibsqlClient(): Client {
     activeClient.close();
   }
 
-  if (resolved !== ':memory:') {
-    fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  if (!cfg.isRemote && !cfg.isMemory) {
+    fs.mkdirSync(path.dirname(cfg.displayPath), { recursive: true });
   }
 
   activeClient = createClient({
-    url: toLibsqlFileUrl(resolved),
+    url: cfg.url,
+    authToken: cfg.authToken,
   });
   activeDb = drizzle(activeClient, { schema });
-  activeDbPath = resolved;
+  activeClientKey = cacheKey;
   readyPromise = null;
   return activeClient;
 }
 
 export function getDb(): ContentLabDb {
-  const resolved = resolveDbPath();
-  if (!activeDb || activeDbPath !== resolved) {
+  const cfg = resolveDatabaseConfig();
+  const cacheKey = `${cfg.url}|${cfg.authToken ?? ''}`;
+  if (!activeDb || activeClientKey !== cacheKey) {
     getRawLibsqlClient();
   }
   return activeDb!;
 }
 
-const INIT_STATEMENTS: string[] = [
+const LOCAL_PRAGMAS: string[] = [
   'PRAGMA journal_mode = WAL;',
   'PRAGMA busy_timeout = 5000;',
+];
+
+const INIT_STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS channels (
     id TEXT PRIMARY KEY,
     handle TEXT,
@@ -140,7 +112,8 @@ const INIT_STATEMENTS: string[] = [
   'CREATE INDEX IF NOT EXISTS idx_snapshots_video_id ON video_snapshots(video_id);',
   `CREATE TABLE IF NOT EXISTS saved_outliers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    video_id TEXT NOT NULL UNIQUE,
+    workspace_id TEXT NOT NULL DEFAULT 'default',
+    video_id TEXT NOT NULL,
     channel_id TEXT NOT NULL,
     outlier_score REAL NOT NULL DEFAULT 1,
     notes TEXT NOT NULL DEFAULT '',
@@ -148,7 +121,9 @@ const INIT_STATEMENTS: string[] = [
     saved_at TEXT NOT NULL
   );`,
   `CREATE TABLE IF NOT EXISTS watchlist_channels (
-    channel_id TEXT PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id TEXT NOT NULL DEFAULT 'default',
+    channel_id TEXT NOT NULL,
     handle TEXT,
     title TEXT NOT NULL,
     avatar_url TEXT,
@@ -158,6 +133,7 @@ const INIT_STATEMENTS: string[] = [
   );`,
   `CREATE TABLE IF NOT EXISTS ai_analyses (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id TEXT NOT NULL DEFAULT 'default',
     video_id TEXT NOT NULL,
     task_type TEXT NOT NULL,
     provider TEXT NOT NULL,
@@ -165,7 +141,6 @@ const INIT_STATEMENTS: string[] = [
     result_json TEXT NOT NULL,
     created_at TEXT NOT NULL
   );`,
-  'CREATE INDEX IF NOT EXISTS idx_ai_analyses_video_id ON ai_analyses(video_id);',
   `CREATE TABLE IF NOT EXISTS cache_entries (
     key TEXT PRIMARY KEY,
     payload_json TEXT NOT NULL,
@@ -205,10 +180,16 @@ const INIT_STATEMENTS: string[] = [
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_portfolio_workspace_channel ON portfolio_monitors(workspace_id, channel_id);',
   `CREATE TABLE IF NOT EXISTS gateway_workspaces (
     id TEXT PRIMARY KEY,
+    owner_user_id TEXT,
     name TEXT NOT NULL,
     plan TEXT NOT NULL DEFAULT 'free_local',
     balance_micros INTEGER NOT NULL DEFAULT 1000000,
     daily_spend_cap_micros INTEGER NOT NULL DEFAULT 5000000,
+    free_audits_limit INTEGER NOT NULL DEFAULT 1,
+    free_audits_used INTEGER NOT NULL DEFAULT 0,
+    free_trials_limit INTEGER NOT NULL DEFAULT 3,
+    free_trials_used INTEGER NOT NULL DEFAULT 0,
+    pro_expires_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );`,
@@ -264,16 +245,194 @@ const INIT_STATEMENTS: string[] = [
   );`,
   'CREATE INDEX IF NOT EXISTS idx_gateway_logs_workspace_created ON gateway_call_logs(workspace_id, created_at);',
   'CREATE INDEX IF NOT EXISTS idx_gateway_logs_tool ON gateway_call_logs(tool_id);',
+  `CREATE TABLE IF NOT EXISTS audit_runs (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS trial_ip_claims (
+    ip_hash TEXT PRIMARY KEY,
+    accounts_granted INTEGER NOT NULL DEFAULT 0,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+    key TEXT PRIMARY KEY,
+    count INTEGER NOT NULL,
+    reset_at_ms INTEGER NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS user (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    email_verified INTEGER NOT NULL DEFAULT 0,
+    image TEXT,
+    created_at INTEGER NOT NULL DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)),
+    updated_at INTEGER NOT NULL DEFAULT (cast(unixepoch('subsecond') * 1000 as integer))
+  );`,
+  `CREATE TABLE IF NOT EXISTS session (
+    id TEXT PRIMARY KEY,
+    expires_at INTEGER NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)),
+    updated_at INTEGER NOT NULL DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)),
+    ip_address TEXT,
+    user_agent TEXT,
+    user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE
+  );`,
+  `CREATE TABLE IF NOT EXISTS account (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    provider_id TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    access_token TEXT,
+    refresh_token TEXT,
+    id_token TEXT,
+    access_token_expires_at INTEGER,
+    refresh_token_expires_at INTEGER,
+    scope TEXT,
+    password TEXT,
+    created_at INTEGER NOT NULL DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)),
+    updated_at INTEGER NOT NULL DEFAULT (cast(unixepoch('subsecond') * 1000 as integer))
+  );`,
+  `CREATE TABLE IF NOT EXISTS verification (
+    id TEXT PRIMARY KEY,
+    identifier TEXT NOT NULL,
+    value TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)),
+    updated_at INTEGER NOT NULL DEFAULT (cast(unixepoch('subsecond') * 1000 as integer))
+  );`,
 ];
 
+const POST_MIGRATION_STATEMENTS: string[] = [
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_saved_outliers_workspace_video ON saved_outliers(workspace_id, video_id);',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_watchlist_workspace_channel ON watchlist_channels(workspace_id, channel_id);',
+  'CREATE INDEX IF NOT EXISTS idx_ai_analyses_video_id ON ai_analyses(video_id);',
+  'CREATE INDEX IF NOT EXISTS idx_ai_analyses_workspace_video ON ai_analyses(workspace_id, video_id);',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_gateway_workspaces_owner_user ON gateway_workspaces(owner_user_id) WHERE owner_user_id IS NOT NULL;',
+  'CREATE INDEX IF NOT EXISTS idx_audit_runs_workspace_created ON audit_runs(workspace_id, created_at);',
+  'CREATE INDEX IF NOT EXISTS session_userId_idx ON session(user_id);',
+  'CREATE INDEX IF NOT EXISTS account_userId_idx ON account(user_id);',
+  'CREATE INDEX IF NOT EXISTS verification_identifier_idx ON verification(identifier);',
+];
+
+async function getTableColumns(
+  client: Client,
+  tableName: string,
+): Promise<Set<string>> {
+  const res = await client.execute(`PRAGMA table_info(${tableName});`);
+  const cols = new Set<string>();
+  for (const row of res.rows) {
+    const name = row.name;
+    if (typeof name === 'string') {
+      cols.add(name);
+    }
+  }
+  return cols;
+}
+
+async function runSafeSchemaMigrations(client: Client): Promise<void> {
+  const savedCols = await getTableColumns(client, 'saved_outliers');
+  if (savedCols.size > 0 && !savedCols.has('workspace_id')) {
+    await client.batch(
+      [
+        `CREATE TABLE saved_outliers_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          workspace_id TEXT NOT NULL DEFAULT 'default',
+          video_id TEXT NOT NULL,
+          channel_id TEXT NOT NULL,
+          outlier_score REAL NOT NULL DEFAULT 1,
+          notes TEXT NOT NULL DEFAULT '',
+          tags_json TEXT NOT NULL DEFAULT '[]',
+          saved_at TEXT NOT NULL
+        );`,
+        `INSERT INTO saved_outliers_new (id, workspace_id, video_id, channel_id, outlier_score, notes, tags_json, saved_at)
+          SELECT id, 'default', video_id, channel_id, outlier_score, notes, tags_json, saved_at FROM saved_outliers;`,
+        'DROP TABLE saved_outliers;',
+        'ALTER TABLE saved_outliers_new RENAME TO saved_outliers;',
+      ],
+      'write',
+    );
+  }
+
+  const watchlistCols = await getTableColumns(client, 'watchlist_channels');
+  if (
+    watchlistCols.size > 0 &&
+    (!watchlistCols.has('workspace_id') || !watchlistCols.has('id'))
+  ) {
+    await client.batch(
+      [
+        `CREATE TABLE watchlist_channels_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          workspace_id TEXT NOT NULL DEFAULT 'default',
+          channel_id TEXT NOT NULL,
+          handle TEXT,
+          title TEXT NOT NULL,
+          avatar_url TEXT,
+          niche_tag TEXT,
+          added_at TEXT NOT NULL,
+          last_checked_at TEXT
+        );`,
+        `INSERT INTO watchlist_channels_new (workspace_id, channel_id, handle, title, avatar_url, niche_tag, added_at, last_checked_at)
+          SELECT 'default', channel_id, handle, title, avatar_url, niche_tag, added_at, last_checked_at FROM watchlist_channels;`,
+        'DROP TABLE watchlist_channels;',
+        'ALTER TABLE watchlist_channels_new RENAME TO watchlist_channels;',
+      ],
+      'write',
+    );
+  }
+
+  const aiCols = await getTableColumns(client, 'ai_analyses');
+  if (aiCols.size > 0 && !aiCols.has('workspace_id')) {
+    await client.execute(
+      "ALTER TABLE ai_analyses ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'default';",
+    );
+  }
+
+  const wsCols = await getTableColumns(client, 'gateway_workspaces');
+  if (wsCols.size > 0) {
+    const missingWsCols: Array<[string, string]> = [
+      ['owner_user_id', 'TEXT'],
+      ['free_audits_limit', 'INTEGER NOT NULL DEFAULT 1'],
+      ['free_audits_used', 'INTEGER NOT NULL DEFAULT 0'],
+      ['free_trials_limit', 'INTEGER NOT NULL DEFAULT 3'],
+      ['free_trials_used', 'INTEGER NOT NULL DEFAULT 0'],
+      ['pro_expires_at', 'TEXT'],
+    ];
+    for (const [colName, colDef] of missingWsCols) {
+      if (!wsCols.has(colName)) {
+        await client.execute(
+          `ALTER TABLE gateway_workspaces ADD COLUMN ${colName} ${colDef};`,
+        );
+      }
+    }
+  }
+}
+
 export async function ensureDbReady(): Promise<ContentLabDb> {
+  const cfg = resolveDatabaseConfig();
   const client = getRawLibsqlClient();
   if (!readyPromise) {
     readyPromise = (async () => {
+      if (!cfg.isRemote) {
+        for (const pragma of LOCAL_PRAGMAS) {
+          await client.execute(pragma);
+        }
+      }
       for (const stmt of INIT_STATEMENTS) {
         await client.execute(stmt);
       }
-    })();
+      await runSafeSchemaMigrations(client);
+      for (const stmt of POST_MIGRATION_STATEMENTS) {
+        await client.execute(stmt);
+      }
+    })().catch((err) => {
+      readyPromise = null;
+      throw err;
+    });
   }
   await readyPromise;
   return getDb();
@@ -285,6 +444,6 @@ export function resetDbForTesting(): void {
   }
   activeClient = null;
   activeDb = null;
-  activeDbPath = null;
+  activeClientKey = null;
   readyPromise = null;
 }

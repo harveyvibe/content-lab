@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { eq } from 'drizzle-orm';
+import { isCloudMode, requireVaultSecretForCloud } from '../config/runtime.js';
 import { ensureDbReady } from '../db/client.js';
 import { settings } from '../db/schema.js';
 
@@ -24,6 +25,11 @@ export function generateGatewayApiKey(): {
 }
 
 export async function resolveVaultMasterKey(): Promise<Buffer> {
+  if (isCloudMode()) {
+    const cloudSecret = requireVaultSecretForCloud();
+    return crypto.createHash('sha256').update(cloudSecret).digest();
+  }
+
   const envSecret = process.env.CONTENT_LAB_VAULT_SECRET?.trim();
   if (envSecret) {
     return crypto.createHash('sha256').update(envSecret).digest();

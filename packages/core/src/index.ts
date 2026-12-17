@@ -1,5 +1,14 @@
 export * from './types.js';
 export * from './format.js';
+export * as authSchema from './db/auth-schema.js';
+
+export {
+  isCloudMode,
+  isVercelRuntime,
+  requireVaultSecretForCloud,
+  resolveDatabaseConfig,
+  type ResolvedDatabaseConfig,
+} from './config/runtime.js';
 
 export {
   ensureDbReady,
@@ -12,6 +21,7 @@ export {
   addWatchlistChannel,
   clearCache,
   getAiAnalysesForVideo,
+  getAuditRun,
   getCached,
   getCacheStats,
   getChannelById,
@@ -38,6 +48,7 @@ export {
   removeSavedOutlier,
   removeWatchlistChannel,
   saveAiAnalysis,
+  saveAuditRun,
   saveOutlier,
   setCached,
   touchWatchlistChannel,

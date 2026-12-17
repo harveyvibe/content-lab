@@ -526,6 +526,14 @@ export async function executeGatewayTool(
         balanceUsdDisplay: formatMicroUsd(workspace.balanceMicros),
         todaySpendMicros,
         dailySpendCapMicros: workspace.dailySpendCapMicros,
+        freeAuditsRemaining: Math.max(
+          0,
+          workspace.freeAuditsLimit - workspace.freeAuditsUsed,
+        ),
+        freeTrialsRemaining: Math.max(
+          0,
+          workspace.freeTrialsLimit - workspace.freeTrialsUsed,
+        ),
         latencyMs,
         cacheHit: false,
       },
@@ -562,6 +570,14 @@ export async function executeGatewayTool(
         balanceUsdDisplay: formatMicroUsd(workspace.balanceMicros),
         todaySpendMicros,
         dailySpendCapMicros: workspace.dailySpendCapMicros,
+        freeAuditsRemaining: Math.max(
+          0,
+          workspace.freeAuditsLimit - workspace.freeAuditsUsed,
+        ),
+        freeTrialsRemaining: Math.max(
+          0,
+          workspace.freeTrialsLimit - workspace.freeTrialsUsed,
+        ),
         latencyMs,
         cacheHit,
       },
@@ -608,6 +624,14 @@ export async function executeGatewayTool(
       balanceUsdDisplay: formatMicroUsd(workspace.balanceMicros),
       todaySpendMicros,
       dailySpendCapMicros: workspace.dailySpendCapMicros,
+      freeAuditsRemaining: Math.max(
+        0,
+        workspace.freeAuditsLimit - workspace.freeAuditsUsed,
+      ),
+      freeTrialsRemaining: Math.max(
+        0,
+        workspace.freeTrialsLimit - workspace.freeTrialsUsed,
+      ),
       latencyMs,
       cacheHit,
     },

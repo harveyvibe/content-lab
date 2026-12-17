@@ -36,10 +36,16 @@ function mapWorkspaceRow(
 ): GatewayWorkspaceRecord {
   return {
     id: row.id,
+    ownerUserId: row.ownerUserId ?? null,
     name: row.name,
     plan: row.plan,
     balanceMicros: row.balanceMicros,
     dailySpendCapMicros: row.dailySpendCapMicros,
+    freeAuditsLimit: row.freeAuditsLimit,
+    freeAuditsUsed: row.freeAuditsUsed,
+    freeTrialsLimit: row.freeTrialsLimit,
+    freeTrialsUsed: row.freeTrialsUsed,
+    proExpiresAt: row.proExpiresAt ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
