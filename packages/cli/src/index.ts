@@ -4,8 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   ensureDbReady,
-  executeGatewayTool,
-  getAllToolsTelemetry,
+  executeTool,
   getCatalogTool,
   listCatalogTools,
   toPublicCatalogEntry,
@@ -23,7 +22,7 @@ const DEFAULT_IO: CliIo = {
   stderr: (text) => process.stderr.write(`${text}\n`),
 };
 
-const HELP_TEXT = `Content Lab CLI (clab) — YPP Shield Pro & Creator Intelligence Gateway
+const HELP_TEXT = `Content Lab CLI (clab) — Open-Source YouTube Outlier & YPP Research Engine
 
 Usage:
   clab catalog list [--category <ypp_shield|youtube_intel|ai_studio|workspace>] [--query <q>] [--json]
@@ -63,32 +62,46 @@ async function invokeTool(
     if (effectiveToken) {
       headers.Authorization = `Bearer ${effectiveToken}`;
     }
-    const res = await fetch(`${effectiveRemote}/api/v1/call/${encodeURIComponent(toolId)}`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(input ?? {}),
-    });
+    const res = await fetch(
+      `${effectiveRemote}/api/v1/call/${encodeURIComponent(toolId)}`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(input ?? {}),
+      },
+    );
     const json = await res.json();
     return { ok: res.ok, status: res.status, body: json };
   }
 
   await ensureDbReady();
-  const result = await executeGatewayTool({
+  const result = await executeTool({
     toolId,
     input,
-    transport: 'cli',
-    authToken: effectiveToken || null,
   });
   return {
     ok: result.ok,
     status: result.status,
     body: result.ok
-      ? { data: result.data, meta: result.meta }
-      : { code: result.code, error: result.error, meta: result.meta },
+      ? {
+          data: result.data,
+          meta: {
+            latencyMs: result.latencyMs,
+            cacheHit: Boolean(result.cacheHit),
+          },
+        }
+      : {
+          code: result.code,
+          error: result.error,
+          meta: { latencyMs: result.latencyMs },
+        },
   };
 }
 
-export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<number> {
+export async function runCli(
+  argv: string[],
+  io: CliIo = DEFAULT_IO,
+): Promise<number> {
   const parsed = parseCliArgs(argv);
 
   switch (parsed.command) {
@@ -98,11 +111,9 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
 
     case 'catalog_list': {
       await ensureDbReady();
-      const telemetryMap = await getAllToolsTelemetry();
       const tools = listCatalogTools({
         category: (parsed.flags.category as ToolCategory | 'all') || 'all',
         query: parsed.flags.query,
-        telemetryMap,
       });
 
       if (parsed.flags.jsonOutput) {
@@ -112,9 +123,8 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
 
       io.stdout(`Content Lab Tool Catalog (${tools.length} tools):\n`);
       for (const t of tools) {
-        const byok = t.byokFree ? ' [BYOK Free]' : '';
         io.stdout(
-          `  ${t.id.padEnd(32)} ${t.priceDisplay.padEnd(8)} (${t.category})${byok}\n    MCP: ${t.mcpName} — ${t.description}`,
+          `  ${t.id.padEnd(32)} (${t.category})\n    MCP: ${t.mcpName} — ${t.description}`,
         );
       }
       return 0;
@@ -132,14 +142,7 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
         io.stderr(`Error: Tool "${target}" not found.`);
         return 1;
       }
-      const telemetryMap = await getAllToolsTelemetry();
-      io.stdout(
-        JSON.stringify(
-          toPublicCatalogEntry(entry, telemetryMap.get(entry.id)),
-          null,
-          2,
-        ),
-      );
+      io.stdout(JSON.stringify(toPublicCatalogEntry(entry), null, 2));
       return 0;
     }
 
@@ -147,25 +150,44 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
       const remote = (
         parsed.flags.remote ||
         process.env.CONTENT_LAB_API_URL ||
-        'http://127.0.0.1:31300'
+        ''
       )
         .trim()
         .replace(/\/+$/, '');
-      const token =
-        parsed.flags.token ||
-        process.env.CONTENT_LAB_API_TOKEN ||
-        'YOUR_CONTENT_LAB_TOKEN';
+
+      if (remote) {
+        const token = (
+          parsed.flags.token ||
+          process.env.CONTENT_LAB_API_TOKEN ||
+          ''
+        ).trim();
+        io.stdout(
+          JSON.stringify(
+            {
+              mcpServers: {
+                'content-lab': {
+                  type: 'http',
+                  url: `${remote}/mcp`,
+                  ...(token
+                    ? { headers: { Authorization: `Bearer ${token}` } }
+                    : {}),
+                },
+              },
+            },
+            null,
+            2,
+          ),
+        );
+        return 0;
+      }
 
       io.stdout(
         JSON.stringify(
           {
             mcpServers: {
               'content-lab': {
-                type: 'http',
-                url: `${remote}/mcp`,
-                headers: {
-                  Authorization: `Bearer ${token}`,
-                },
+                command: 'npx',
+                args: ['-y', '@content-lab/mcp'],
               },
             },
           },
@@ -179,7 +201,9 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
     case 'call': {
       const toolId = parsed.positionals[0];
       if (!toolId) {
-        io.stderr('Error: toolId is required. Usage: clab call <toolId> \'{...}\'');
+        io.stderr(
+          'Error: toolId is required. Usage: clab call <toolId> \'{...}\'',
+        );
         return 1;
       }
       const rawJson = parsed.flags.jsonPayload ?? parsed.positionals[1] ?? '{}';
@@ -203,7 +227,9 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
     case 'audit': {
       const channel = parsed.positionals[0];
       if (!channel) {
-        io.stderr('Error: channel is required. Usage: clab audit <@handle|UC...>');
+        io.stderr(
+          'Error: channel is required. Usage: clab audit <@handle|UC...>',
+        );
         return 1;
       }
       const res = await invokeTool(

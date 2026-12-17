@@ -32,10 +32,10 @@ afterAll(async () => {
   }
 });
 
-describe('@content-lab/mcp streamable HTTP transport', () => {
-  it('serves GET /mcp discovery metadata', async () => {
+describe('@content-lab/mcp streamable HTTP transport (pure OSS)', () => {
+  it('serves GET /mcp discovery metadata with zero billing metadata', async () => {
     const res = await handleMcpHttpRequest(
-      new Request('http://localhost/mcp', { method: 'GET' }),
+      new Request('https://example.test/mcp', { method: 'GET' }),
     );
     expect(res.status).toBe(200);
     const json = (await res.json()) as {
@@ -50,7 +50,7 @@ describe('@content-lab/mcp streamable HTTP transport', () => {
 
   it('handles initialize, tools/list (15 tools), and catalog_search tool call over POST /mcp', async () => {
     const initRes = await handleMcpHttpRequest(
-      new Request('http://localhost/mcp', {
+      new Request('https://example.test/mcp', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -75,7 +75,7 @@ describe('@content-lab/mcp streamable HTTP transport', () => {
     expect(initJson.result?.serverInfo?.name).toBe('content-lab');
 
     const listRes = await handleMcpHttpRequest(
-      new Request('http://localhost/mcp', {
+      new Request('https://example.test/mcp', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -91,9 +91,10 @@ describe('@content-lab/mcp streamable HTTP transport', () => {
     );
     expect(listRes.status).toBe(200);
     const listJson = (await listRes.json()) as {
-      result?: { tools?: Array<{ name: string }> };
+      result?: { tools?: Array<{ name: string; description?: string }> };
     };
-    const names = (listJson.result?.tools ?? []).map((t) => t.name);
+    const tools = listJson.result?.tools ?? [];
+    const names = tools.map((t) => t.name);
     expect(names).toHaveLength(15);
     expect(names).toContain('search_niche_outliers');
     expect(names).toContain('audit_channel_demonetization');
@@ -104,9 +105,12 @@ describe('@content-lab/mcp streamable HTTP transport', () => {
     expect(names).toContain('get_video_sponsor_intel');
     expect(names).toContain('catalog_search');
     expect(names).toContain('catalog_get_tool');
+    for (const tool of tools) {
+      expect(tool.description ?? '').not.toMatch(/\/call|\$0\.\d+/);
+    }
 
     const callRes = await handleMcpHttpRequest(
-      new Request('http://localhost/mcp', {
+      new Request('https://example.test/mcp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -127,9 +131,10 @@ describe('@content-lab/mcp streamable HTTP transport', () => {
     const text = callJson.result?.content?.[0]?.text || '';
     const parsed = JSON.parse(text) as {
       count: number;
-      tools: Array<{ id: string }>;
+      tools: Array<Record<string, unknown>>;
     };
     expect(parsed.count).toBe(3);
     expect(parsed.tools.map((t) => t.id)).toContain('ypp.pre_publish_check');
+    expect('priceDisplay' in (parsed.tools[0] ?? {})).toBe(false);
   });
 });

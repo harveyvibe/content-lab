@@ -9,10 +9,18 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "npm --workspace @content-lab/web run dev",
-    "build": "npm --workspace @content-lab/core run build && npm --workspace @content-lab/mcp run build && npm --workspace @content-lab/cli run build && npm --workspace @content-lab/web run build",
-    "test": "npm --workspace @content-lab/core run test && npm --workspace @content-lab/mcp run test && npm --workspace @content-lab/cli run test",
-    "typecheck": "npm --workspace @content-lab/core run typecheck && npm --workspace @content-lab/mcp run typecheck && npm --workspace @content-lab/cli run typecheck && npm --workspace @content-lab/web run typecheck",
+    "dev": "npm --workspace @content-lab/oss run dev",
+    "dev:oss": "npm --workspace @content-lab/oss run dev",
+    "dev:saas": "npm --workspace @content-lab/saas run dev",
+    "build:core": "npm --workspace @content-lab/core run build",
+    "build:cloud": "npm --workspace @content-lab/core run build && npm --workspace @content-lab/cloud run build",
+    "build:packages": "npm --workspace @content-lab/core run build && npm --workspace @content-lab/cloud run build && npm --workspace @content-lab/mcp run build && npm --workspace @content-lab/cli run build",
+    "build:oss": "npm --workspace @content-lab/core run build && npm --workspace @content-lab/mcp run build && npm --workspace @content-lab/cli run build && npm --workspace @content-lab/oss run build",
+    "build:saas": "npm --workspace @content-lab/core run build && npm --workspace @content-lab/cloud run build && npm --workspace @content-lab/mcp run build && npm --workspace @content-lab/saas run build",
+    "build": "npm run build:packages",
+    "test": "npm --workspace @content-lab/core run test && npm --workspace @content-lab/cloud run test && npm --workspace @content-lab/mcp run test && npm --workspace @content-lab/cli run test && npm run check:oss",
+    "typecheck": "npm --workspace @content-lab/core run typecheck && npm --workspace @content-lab/cloud run typecheck && npm --workspace @content-lab/ui run typecheck && npm --workspace @content-lab/mcp run typecheck && npm --workspace @content-lab/cli run typecheck",
+    "check:oss": "node scripts/check-oss-boundaries.mjs",
     "mcp": "npm --workspace @content-lab/mcp run start",
     "cli": "npm --workspace @content-lab/cli run start --",
     "smoke": "npx tsx scripts/smoke-test.ts"

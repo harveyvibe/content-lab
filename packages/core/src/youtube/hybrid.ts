@@ -922,6 +922,10 @@ export class HybridYouTubeClient {
     forceRefresh?: boolean;
     providerOverride?: AiProviderId;
     apiKeyOverride?: string;
+    modelOverride?: string;
+    baseUrlOverride?: string;
+    strictSsrf?: boolean;
+    allowLocalOllama?: boolean;
     youtubeApiKeyOverride?: string;
     workspaceId?: string;
   }): Promise<AiAnalysisRecord> {
@@ -933,9 +937,10 @@ export class HybridYouTubeClient {
             ...rawSettings,
             aiProvider: input.providerOverride,
             aiModel:
-              rawSettings.aiProvider === input.providerOverride
+              input.modelOverride?.trim() ||
+              (rawSettings.aiProvider === input.providerOverride
                 ? rawSettings.aiModel
-                : DEFAULT_MODELS_BY_PROVIDER[input.providerOverride],
+                : DEFAULT_MODELS_BY_PROVIDER[input.providerOverride]),
             openaiApiKey:
               input.providerOverride === 'openai'
                 ? input.apiKeyOverride
@@ -956,11 +961,15 @@ export class HybridYouTubeClient {
               input.providerOverride === 'custom'
                 ? input.apiKeyOverride
                 : rawSettings.customApiKey,
+            customBaseUrl:
+              input.providerOverride === 'custom' && input.baseUrlOverride
+                ? input.baseUrlOverride
+                : rawSettings.customBaseUrl,
           }
         : rawSettings;
     if (!isAiProviderConfigured(settings)) {
       throw new Error(
-        `AI provider "${settings.aiProvider}" is not configured. Open Settings or Console BYOK Vault to add your API key or configure local Ollama.`,
+        `AI provider "${settings.aiProvider}" is not configured. Open Settings to add your API key or configure local Ollama.`,
       );
     }
 
@@ -978,7 +987,10 @@ export class HybridYouTubeClient {
       }
     }
 
-    const aiConfig = resolveAiConfig(settings);
+    const aiConfig = resolveAiConfig(settings, {
+      ...(input.modelOverride ? { model: input.modelOverride } : {}),
+      ...(input.baseUrlOverride ? { baseUrl: input.baseUrlOverride } : {}),
+    });
     const built = buildAiPromptForTask(
       input.task,
       detail.enriched,
@@ -1003,6 +1015,8 @@ export class HybridYouTubeClient {
       model: aiConfig.model,
       apiKey: aiConfig.apiKey,
       baseUrl: aiConfig.baseUrl,
+      strictSsrf: input.strictSsrf,
+      allowLocalOllama: input.allowLocalOllama,
       systemPrompt: built.systemPrompt,
       userPrompt: built.userPrompt,
       imageBase64,
@@ -1132,10 +1146,50 @@ export class HybridYouTubeClient {
       hl?: string;
       gl?: string;
       youtubeApiKeyOverride?: string;
+      providerOverride?: AiProviderId;
+      apiKeyOverride?: string;
+      modelOverride?: string;
+      baseUrlOverride?: string;
+      strictSsrf?: boolean;
+      allowLocalOllama?: boolean;
       workspaceId?: string;
     } = {},
   ): Promise<DemonetizationAuditResult> {
-    const settings = await getStoredSettings();
+    const rawSettings = await getStoredSettings();
+    const settings =
+      options.providerOverride && options.apiKeyOverride
+        ? {
+            ...rawSettings,
+            aiProvider: options.providerOverride,
+            aiModel:
+              options.modelOverride?.trim() ||
+              DEFAULT_MODELS_BY_PROVIDER[options.providerOverride],
+            openaiApiKey:
+              options.providerOverride === 'openai'
+                ? options.apiKeyOverride
+                : rawSettings.openaiApiKey,
+            anthropicApiKey:
+              options.providerOverride === 'anthropic'
+                ? options.apiKeyOverride
+                : rawSettings.anthropicApiKey,
+            geminiApiKey:
+              options.providerOverride === 'gemini'
+                ? options.apiKeyOverride
+                : rawSettings.geminiApiKey,
+            openrouterApiKey:
+              options.providerOverride === 'openrouter'
+                ? options.apiKeyOverride
+                : rawSettings.openrouterApiKey,
+            customApiKey:
+              options.providerOverride === 'custom'
+                ? options.apiKeyOverride
+                : rawSettings.customApiKey,
+            customBaseUrl:
+              options.providerOverride === 'custom' && options.baseUrlOverride
+                ? options.baseUrlOverride
+                : rawSettings.customBaseUrl,
+          }
+        : rawSettings;
     const hl = options.hl || settings.defaultHl || 'en';
     const gl = options.gl || settings.defaultGl || 'US';
 
@@ -1198,7 +1252,10 @@ export class HybridYouTubeClient {
     });
 
     if (options.includeAiReview) {
-      const aiConfig = resolveAiConfig(settings);
+      const aiConfig = resolveAiConfig(settings, {
+        ...(options.modelOverride ? { model: options.modelOverride } : {}),
+        ...(options.baseUrlOverride ? { baseUrl: options.baseUrlOverride } : {}),
+      });
       const openers = transcripts
         .filter((t) => t.transcript.available && t.transcript.fullText)
         .map((t) => t.transcript.fullText.slice(0, 320));
@@ -1212,6 +1269,8 @@ export class HybridYouTubeClient {
         model: aiConfig.model,
         apiKey: aiConfig.apiKey,
         baseUrl: aiConfig.baseUrl,
+        strictSsrf: options.strictSsrf,
+        allowLocalOllama: options.allowLocalOllama,
         systemPrompt: built.systemPrompt,
         userPrompt: built.userPrompt,
       });

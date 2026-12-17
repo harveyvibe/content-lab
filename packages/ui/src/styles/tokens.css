@@ -1,0 +1,24 @@
+@theme inline {
+  --color-cl-canvas: var(--cl-canvas);
+  --color-cl-surface: var(--cl-surface);
+  --color-cl-surface-subtle: var(--cl-surface-subtle);
+  --color-cl-border: var(--cl-border);
+  --color-cl-border-strong: var(--cl-border-strong);
+  --color-cl-ink: var(--cl-ink);
+  --color-cl-ink-secondary: var(--cl-ink-secondary);
+  --color-cl-ink-muted: var(--cl-ink-muted);
+  --color-cl-accent: var(--cl-accent);
+  --color-cl-accent-hover: var(--cl-accent-hover);
+  --color-cl-accent-soft: var(--cl-accent-soft);
+  --color-cl-accent-ink: var(--cl-accent-ink);
+  --color-cl-warm: var(--cl-warm);
+  --color-cl-warm-soft: var(--cl-warm-soft);
+  --color-cl-success: var(--cl-success);
+  --color-cl-success-soft: var(--cl-success-soft);
+  --color-cl-warning: var(--cl-warning);
+  --color-cl-warning-soft: var(--cl-warning-soft);
+  --color-cl-danger: var(--cl-danger);
+  --color-cl-danger-soft: var(--cl-danger-soft);
+  --font-sans: var(--font-cl-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-cl-mono), ui-monospace, monospace;
+}

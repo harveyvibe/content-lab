@@ -16,7 +16,7 @@ import {
   parseRelativeDateToIso,
   parseViewCountText,
 } from './parser.js';
-import { proxiedFetch } from './proxy.js';
+import { youtubeFetch } from './transport.js';
 
 const fastClients = new Map<string, Promise<Innertube>>();
 const playerClients = new Map<string, Promise<Innertube>>();
@@ -30,7 +30,7 @@ function getFastInnertube(lang = 'en', location = 'US'): Promise<Innertube> {
       location,
       retrieve_player: false,
       generate_session_locally: true,
-      fetch: proxiedFetch,
+      fetch: youtubeFetch,
     }).catch((err) => {
       fastClients.delete(key);
       throw err;
@@ -49,7 +49,7 @@ function getPlayerInnertube(lang = 'en', location = 'US'): Promise<Innertube> {
       location,
       retrieve_player: true,
       generate_session_locally: true,
-      fetch: proxiedFetch,
+      fetch: youtubeFetch,
     }).catch((err) => {
       playerClients.delete(key);
       throw err;
@@ -669,7 +669,7 @@ export async function fetchTranscriptInnertube(
       });
       const chosen = sorted[0];
       if (chosen?.base_url) {
-        const res = await proxiedFetch(`${chosen.base_url}&fmt=json3`, {
+        const res = await youtubeFetch(`${chosen.base_url}&fmt=json3`, {
           signal: AbortSignal.timeout(8000),
         });
         if (res.ok) {

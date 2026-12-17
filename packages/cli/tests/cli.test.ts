@@ -33,7 +33,7 @@ afterAll(async () => {
   }
 });
 
-describe('@content-lab/cli', () => {
+describe('@content-lab/cli (pure OSS)', () => {
   it('parses subcommands and flags accurately', () => {
     const pre = parseCliArgs([
       'pre-publish',
@@ -62,7 +62,7 @@ describe('@content-lab/cli', () => {
     ]);
   });
 
-  it('lists 13 tools via catalog list --json, inspects a tool, and prints remote mcp-config', async () => {
+  it('lists 13 pure OSS tools, inspects a tool, and prints stdio or remote mcp-config', async () => {
     const out1: string[] = [];
     const code1 = await runCli(['catalog', 'list', '--json'], {
       stdout: (t) => out1.push(t),
@@ -78,16 +78,29 @@ describe('@content-lab/cli', () => {
       stderr: (t) => out2.push(t),
     });
     expect(code2).toBe(0);
-    const detail = JSON.parse(out2.join('\n')) as {
-      id: string;
-      priceUsdMicros: number;
-    };
+    const detail = JSON.parse(out2.join('\n')) as Record<string, unknown>;
     expect(detail.id).toBe('ypp.audit_channel');
-    expect(detail.priceUsdMicros).toBe(15_000);
+    expect('priceDisplay' in detail).toBe(false);
 
+    // Default mcp-config emits local stdio config with zero hardcoded localhost URLs
+    const outStdio: string[] = [];
+    const codeStdio = await runCli(['mcp-config'], {
+      stdout: (t) => outStdio.push(t),
+      stderr: (t) => outStdio.push(t),
+    });
+    expect(codeStdio).toBe(0);
+    const stdioCfg = JSON.parse(outStdio.join('\n')) as {
+      mcpServers: { 'content-lab': { command: string; args: string[] } };
+    };
+    expect(stdioCfg.mcpServers['content-lab'].command).toBe('npx');
+    expect(stdioCfg.mcpServers['content-lab'].args).toContain(
+      '@content-lab/mcp',
+    );
+
+    // Explicit --remote emits HTTP config
     const out3: string[] = [];
     const code3 = await runCli(
-      ['mcp-config', '--remote', 'https://example.com', '--token', 'clab_live_test'],
+      ['mcp-config', '--remote', 'https://example.com', '--token', 'test_token_123'],
       {
         stdout: (t) => out3.push(t),
         stderr: (t) => out3.push(t),
@@ -95,13 +108,15 @@ describe('@content-lab/cli', () => {
     );
     expect(code3).toBe(0);
     const mcpCfg = JSON.parse(out3.join('\n')) as {
-      mcpServers: { 'content-lab': { url: string; headers: { Authorization: string } } };
+      mcpServers: {
+        'content-lab': { url: string; headers: { Authorization: string } };
+      };
     };
     expect(mcpCfg.mcpServers['content-lab'].url).toBe(
       'https://example.com/mcp',
     );
     expect(mcpCfg.mcpServers['content-lab'].headers.Authorization).toBe(
-      'Bearer clab_live_test',
+      'Bearer test_token_123',
     );
   });
 });

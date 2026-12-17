@@ -1,3 +1,4 @@
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { ensureDbReady, TOOL_CATALOG } from '@content-lab/core';
 import { createContentLabMcpServer } from './server.js';
@@ -22,18 +23,14 @@ function withCors(res: Response): Response {
   });
 }
 
-function extractAuthToken(req: Request): string | null {
-  const auth = req.headers.get('authorization');
-  if (auth && /^bearer\s+/i.test(auth)) {
-    return auth.replace(/^bearer\s+/i, '').trim() || null;
-  }
-  const custom = req.headers.get('x-contentlab-token');
-  return custom?.trim() || null;
+export interface HandleMcpHttpOptions {
+  createServer?: (req: Request) => McpServer | Promise<McpServer>;
+  discoveryMetadata?: Record<string, unknown>;
 }
 
 export async function handleMcpHttpRequest(
   req: Request,
-  options: { enforceBilling?: boolean } = {},
+  options: HandleMcpHttpOptions = {},
 ): Promise<Response> {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -41,19 +38,16 @@ export async function handleMcpHttpRequest(
 
   if (req.method === 'GET') {
     const accept = req.headers.get('accept') || '';
-    // Browsers or curl discovery requests get clean JSON metadata
     if (!accept.includes('text/event-stream') || accept.includes('text/html')) {
       return new Response(
         JSON.stringify(
           {
             name: 'content-lab',
-            version: '0.2.0',
+            version: '0.3.0',
             transport: 'streamable-http',
             endpoint: '/mcp',
             toolsCount: TOOL_CATALOG.length + 2,
-            llmsTxt: '/llms.txt',
-            skillMd: '/skill.md',
-            catalog: '/api/v1/catalog',
+            ...(options.discoveryMetadata ?? {}),
           },
           null,
           2,
@@ -114,7 +108,6 @@ export async function handleMcpHttpRequest(
     );
   }
 
-  // Normalize Accept header so JSON-only clients work seamlessly with WebStandardStreamableHTTPServerTransport
   const headers = new Headers(req.headers);
   const currentAccept = headers.get('accept') || '';
   if (
@@ -133,12 +126,9 @@ export async function handleMcpHttpRequest(
     body: rawBody,
   });
 
-  const authToken = extractAuthToken(req);
-  const server = createContentLabMcpServer({
-    authToken,
-    transport: 'mcp_http',
-    enforceBilling: options.enforceBilling,
-  });
+  const server = options.createServer
+    ? await options.createServer(req)
+    : createContentLabMcpServer();
 
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,

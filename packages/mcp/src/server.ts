@@ -2,19 +2,34 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
   ensureDbReady,
-  executeGatewayTool,
-  formatMicroUsd,
-  getAllToolsTelemetry,
+  executeTool as executeCoreTool,
   getCatalogTool,
   listCatalogTools,
   TOOL_CATALOG,
   toPublicCatalogEntry,
+  type CatalogToolEntry,
+  type ToolCategory,
 } from '@content-lab/core';
 
+export interface McpToolExecutionOutcome {
+  ok: boolean;
+  code?: string;
+  error?: string;
+  data?: unknown;
+  meta?: Record<string, unknown>;
+}
+
 export interface CreateMcpServerOptions {
-  authToken?: string | null;
-  transport?: 'mcp_stdio' | 'mcp_http';
-  enforceBilling?: boolean;
+  executeTool?: (
+    toolId: string,
+    input: unknown,
+  ) => Promise<McpToolExecutionOutcome>;
+  listTools?: (filter?: {
+    category?: ToolCategory | 'all';
+    query?: string;
+  }) => Promise<unknown[]> | unknown[];
+  getTool?: (toolId: string) => Promise<unknown | null> | unknown | null;
+  formatToolDescription?: (tool: CatalogToolEntry) => string;
 }
 
 function jsonResult(data: unknown) {
@@ -38,10 +53,9 @@ function errorResult(message: string) {
 export function createContentLabMcpServer(
   options: CreateMcpServerOptions = {},
 ): McpServer {
-  const transport = options.transport ?? 'mcp_stdio';
   const server = new McpServer({
     name: 'content-lab',
-    version: '0.2.0',
+    version: '0.3.0',
   });
 
   // 1. Meta-discovery tool: catalog_search
@@ -50,7 +64,7 @@ export function createContentLabMcpServer(
     {
       title: 'Search Content Lab Tool Catalog',
       description:
-        'Discover available Content Lab Creator Intelligence & YPP Shield tools, live prices (micro-USD / USD), BYOK-free indicators, and live success/latency telemetry.',
+        'Discover available Content Lab Creator Intelligence & YPP Shield tools, categories, and input schemas.',
       inputSchema: {
         category: z
           .enum(['all', 'ypp_shield', 'youtube_intel', 'ai_studio', 'workspace'])
@@ -62,25 +76,25 @@ export function createContentLabMcpServer(
     async (args) => {
       try {
         await ensureDbReady();
-        const telemetryMap = await getAllToolsTelemetry();
-        const tools = listCatalogTools({
-          category: args.category,
-          query: args.query,
-          telemetryMap,
-        });
+        const tools = options.listTools
+          ? await options.listTools({
+              category: args.category,
+              query: args.query,
+            })
+          : listCatalogTools({
+              category: args.category,
+              query: args.query,
+            }).map((t) => ({
+              id: t.id,
+              mcpName: t.mcpName,
+              name: t.name,
+              category: t.category,
+              byokProviders: t.byokProviders,
+              description: t.description,
+            }));
         return jsonResult({
           count: tools.length,
-          tools: tools.map((t) => ({
-            id: t.id,
-            mcpName: t.mcpName,
-            name: t.name,
-            category: t.category,
-            priceDisplay: t.priceDisplay,
-            priceUsdMicros: t.priceUsdMicros,
-            byokFree: t.byokFree,
-            description: t.description,
-            telemetry: t.telemetry,
-          })),
+          tools,
         });
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : String(err));
@@ -92,9 +106,9 @@ export function createContentLabMcpServer(
   server.registerTool(
     'catalog_get_tool',
     {
-      title: 'Inspect Content Lab Tool Schema & Pricing',
+      title: 'Inspect Content Lab Tool Schema',
       description:
-        'Get complete parameters, pricing, BYOK rules, sample input/output, and telemetry for a specific Content Lab tool ID or MCP tool name.',
+        'Get complete parameters, sample input/output, and schema details for a specific Content Lab tool ID or MCP tool name.',
       inputSchema: {
         toolId: z
           .string()
@@ -105,55 +119,62 @@ export function createContentLabMcpServer(
     async (args) => {
       try {
         await ensureDbReady();
+        if (options.getTool) {
+          const custom = await options.getTool(args.toolId);
+          if (!custom) {
+            return errorResult(`Tool "${args.toolId}" not found in catalog.`);
+          }
+          return jsonResult(custom);
+        }
         const entry = getCatalogTool(args.toolId);
         if (!entry) {
           return errorResult(`Tool "${args.toolId}" not found in catalog.`);
         }
-        const telemetryMap = await getAllToolsTelemetry();
-        return jsonResult(
-          toPublicCatalogEntry(entry, telemetryMap.get(entry.id)),
-        );
+        return jsonResult(toPublicCatalogEntry(entry));
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : String(err));
       }
     },
   );
 
-  // 3-15. Executable tools routed through unified metered gateway
+  // 3-15. Executable tools routed through pure OSS executeTool (or injected cloud executor)
   for (const tool of TOOL_CATALOG) {
-    const priceLabel =
-      tool.priceUsdMicros === 0
-        ? 'Free'
-        : `${formatMicroUsd(tool.priceUsdMicros)}/call${tool.byokFree ? ', BYOK Free' : ''}`;
+    const description = options.formatToolDescription
+      ? options.formatToolDescription(tool)
+      : tool.description;
 
     server.registerTool(
       tool.mcpName,
       {
         title: tool.name,
-        description: `${tool.description} [${priceLabel}]`,
+        description,
         inputSchema: tool.zodShape,
       },
       async (args) => {
-        const res = await executeGatewayTool({
-          toolId: tool.id,
-          input: args,
-          transport,
-          authToken: options.authToken,
-          enforceBilling: options.enforceBilling,
-        });
+        const res: McpToolExecutionOutcome = options.executeTool
+          ? await options.executeTool(tool.id, args)
+          : await executeCoreTool({
+              toolId: tool.id,
+              input: args,
+            });
 
         if (!res.ok) {
           return errorResult(
-            res.code ? `[${res.code}] ${res.error || 'Tool execution failed'}` : res.error || 'Tool execution failed',
+            res.code
+              ? `[${res.code}] ${res.error || 'Tool execution failed'}`
+              : res.error || 'Tool execution failed',
           );
         }
 
-        const payload =
-          res.data && typeof res.data === 'object' && !Array.isArray(res.data)
-            ? { ...(res.data as Record<string, unknown>), _gateway: res.meta }
-            : { result: res.data, _gateway: res.meta };
+        if (res.meta) {
+          const payload =
+            res.data && typeof res.data === 'object' && !Array.isArray(res.data)
+              ? { ...(res.data as Record<string, unknown>), _meta: res.meta }
+              : { result: res.data, _meta: res.meta };
+          return jsonResult(payload);
+        }
 
-        return jsonResult(payload);
+        return jsonResult(res.data ?? {});
       },
     );
   }
