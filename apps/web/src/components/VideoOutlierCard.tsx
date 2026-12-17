@@ -18,6 +18,7 @@ import {
   getOutlierTierMeta,
   type EnrichedVideo,
 } from '@content-lab/core/client';
+import { notifyPaywallFromResponse } from '@/components/PaywallModal';
 
 interface VideoOutlierCardProps {
   item: EnrichedVideo;
@@ -51,6 +52,9 @@ export function VideoOutlierCard({
         if (res.ok) {
           setSaved(false);
           onToggleSave?.(video.id, false);
+        } else {
+          const json = await res.json().catch(() => null);
+          notifyPaywallFromResponse(res.status, json);
         }
       } else {
         const res = await fetch('/api/swipe-file', {
@@ -65,6 +69,9 @@ export function VideoOutlierCard({
         if (res.ok) {
           setSaved(true);
           onToggleSave?.(video.id, true);
+        } else {
+          const json = await res.json().catch(() => null);
+          notifyPaywallFromResponse(res.status, json);
         }
       }
     } finally {

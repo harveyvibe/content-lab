@@ -44,16 +44,25 @@ import {
   type VideoHeatmapResult,
 } from '@content-lab/core/client';
 import { AiAnalysisPanel } from '@/components/AiAnalysisPanel';
+import {
+  dispatchQuotaRefresh,
+  notifyPaywallFromResponse,
+  useCloudMode,
+} from '@/components/PaywallModal';
 
 interface VideoStudioClientProps {
   videoId: string;
   initialSettings: AppSettings;
+  cloudMode?: boolean;
 }
 
 export function VideoStudioClient({
   videoId,
   initialSettings,
+  cloudMode,
 }: VideoStudioClientProps) {
+  const ctxCloudMode = useCloudMode();
+  const resolvedCloudMode = cloudMode ?? ctxCloudMode;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<VideoDetailResult | null>(null);
@@ -82,11 +91,15 @@ export function VideoStudioClient({
     fetch(`/api/video/${encodeURIComponent(videoId)}?includeTranscript=true`)
       .then(async (r) => {
         const json = await r.json();
-        if (!r.ok) throw new Error(json.error || 'Failed to load video');
+        if (!r.ok) {
+          notifyPaywallFromResponse(r.status, json);
+          throw new Error(json.error || 'Failed to load video');
+        }
         return json as VideoDetailResult;
       })
       .then((data) => {
         if (!active) return;
+        dispatchQuotaRefresh();
         setDetail(data);
         setSaved(Boolean(data.savedRecord || data.enriched.isSaved));
       })
@@ -121,7 +134,12 @@ export function VideoStudioClient({
           `/api/swipe-file?videoId=${encodeURIComponent(detail.enriched.video.id)}`,
           { method: 'DELETE' },
         );
-        if (res.ok) setSaved(false);
+        if (res.ok) {
+          setSaved(false);
+        } else {
+          const json = await res.json().catch(() => null);
+          notifyPaywallFromResponse(res.status, json);
+        }
       } else {
         const res = await fetch('/api/swipe-file', {
           method: 'POST',
@@ -132,7 +150,12 @@ export function VideoStudioClient({
             outlierScore: detail.enriched.outlier.outlierScore,
           }),
         });
-        if (res.ok) setSaved(true);
+        if (res.ok) {
+          setSaved(true);
+        } else {
+          const json = await res.json().catch(() => null);
+          notifyPaywallFromResponse(res.status, json);
+        }
       }
     } finally {
       setSaving(false);
@@ -164,7 +187,11 @@ export function VideoStudioClient({
         `/api/video/${encodeURIComponent(videoId)}/intel?type=${tab}`,
       );
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || `Failed to load ${tab}`);
+      if (!res.ok) {
+        notifyPaywallFromResponse(res.status, json);
+        throw new Error(json.error || `Failed to load ${tab}`);
+      }
+      dispatchQuotaRefresh();
       if (tab === 'heatmap') setHeatmap(json as VideoHeatmapResult);
       if (tab === 'comments') setCommentsIntel(json as CommentMiningResult);
       if (tab === 'sponsors') setSponsorIntel(json as SponsorIntelResult);
@@ -497,6 +524,7 @@ export function VideoStudioClient({
                 aiConfigured={initialSettings.aiConfigured}
                 aiProvider={initialSettings.aiProvider}
                 aiModel={initialSettings.aiModel}
+                cloudMode={resolvedCloudMode}
               />
             )}
 

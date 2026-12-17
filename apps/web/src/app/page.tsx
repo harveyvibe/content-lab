@@ -14,11 +14,17 @@ import {
 } from 'lucide-react';
 import type {
   EnrichedVideo,
+  GatewayWorkspaceRecord,
   NicheOutlierSearchResult,
   SearchSortBy,
   UploadDateFilter,
 } from '@content-lab/core/client';
 import { VideoOutlierCard } from '@/components/VideoOutlierCard';
+import {
+  dispatchQuotaRefresh,
+  notifyPaywallFromResponse,
+  useCloudMode,
+} from '@/components/PaywallModal';
 
 const PRESET_TOPICS = [
   'AI coding agents',
@@ -44,7 +50,20 @@ const REGION_OPTIONS = [
   { label: 'JP / JA', hl: 'ja', gl: 'JP' },
 ];
 
+interface AuthMeSnapshot {
+  cloudMode: boolean;
+  authenticated: boolean;
+  user: { id: string; email: string; name: string } | null;
+  workspace:
+    | (GatewayWorkspaceRecord & {
+        freeAuditsRemaining: number;
+        freeTrialsRemaining: number;
+      })
+    | null;
+}
+
 function OutlierFinderInner() {
+  const ctxCloudMode = useCloudMode();
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialQ = searchParams.get('q') || '';
@@ -61,16 +80,32 @@ function OutlierFinderInner() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<NicheOutlierSearchResult | null>(null);
   const [watchlistOutliers, setWatchlistOutliers] = useState<EnrichedVideo[]>([]);
+  const [authMe, setAuthMe] = useState<AuthMeSnapshot | null>(null);
 
   useEffect(() => {
     fetch('/api/watchlist?includeOutliers=true')
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (Array.isArray(d?.outliers)) {
           setWatchlistOutliers(d.outliers);
         }
       })
       .catch(() => {});
+
+    const loadMe = () => {
+      fetch('/api/auth/me', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: AuthMeSnapshot | null) => {
+          if (d) setAuthMe(d);
+        })
+        .catch(() => {});
+    };
+
+    loadMe();
+    window.addEventListener('clab:quota-updated', loadMe);
+    return () => {
+      window.removeEventListener('clab:quota-updated', loadMe);
+    };
   }, []);
 
   async function runSearch(
@@ -107,8 +142,10 @@ function OutlierFinderInner() {
       const res = await fetch(`/api/outliers/search?${params.toString()}`);
       const data = await res.json();
       if (!res.ok) {
+        notifyPaywallFromResponse(res.status, data);
         throw new Error(data.error || 'Outlier search failed');
       }
+      dispatchQuotaRefresh();
       setResult(data as NicheOutlierSearchResult);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Outlier search failed');
@@ -136,9 +173,32 @@ function OutlierFinderInner() {
       <section className="relative overflow-hidden rounded-3xl border border-[#232329] bg-gradient-to-br from-[#13131b] via-[#101015] to-[#0b0b0f] p-6 sm:p-8">
         <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-indigo-600/15 blur-3xl" />
         <div className="relative max-w-3xl">
-          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-300">
-            <Sparkles className="h-3.5 w-3.5" />
-            100% Free & Open-Source · Zero-Key Hybrid Engine + BYOK AI
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-300">
+              <Sparkles className="h-3.5 w-3.5" />
+              {authMe?.cloudMode ?? ctxCloudMode
+                ? 'Cloud Intelligence · 1 Free Audit + 3 Trials'
+                : '100% Free & Open-Source · Zero-Key Hybrid Engine + BYOK AI'}
+            </div>
+            {(authMe?.cloudMode ?? ctxCloudMode) && (
+              authMe?.authenticated && authMe.workspace ? (
+                <Link
+                  href="/console"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-950/80 px-3 py-1 text-[11px] font-medium text-zinc-300 hover:border-indigo-500/40 hover:text-indigo-200"
+                >
+                  {authMe.workspace.plan === 'pro'
+                    ? 'Creator Pro Active'
+                    : `Remaining: ${authMe.workspace.freeAuditsRemaining}/${authMe.workspace.freeAuditsLimit} Audit · ${authMe.workspace.freeTrialsRemaining}/${authMe.workspace.freeTrialsLimit} Trials`}
+                </Link>
+              ) : (
+                <Link
+                  href="/login"
+                  className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                >
+                  Sign in to claim free quota →
+                </Link>
+              )
+            )}
           </div>
           <h1 className="mt-4 text-2xl font-bold tracking-tight text-zinc-50 sm:text-3xl">
             Spot Breakout YouTube Outliers Before Your Niche Catches On

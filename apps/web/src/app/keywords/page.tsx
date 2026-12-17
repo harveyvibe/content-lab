@@ -15,6 +15,10 @@ import {
   formatMultiplier,
   type KeywordResearchResult,
 } from '@content-lab/core/client';
+import {
+  dispatchQuotaRefresh,
+  notifyPaywallFromResponse,
+} from '@/components/PaywallModal';
 
 const REGIONS = [
   { label: 'US / English', hl: 'en', gl: 'US' },
@@ -49,7 +53,11 @@ export default function KeywordsPage() {
       });
       const res = await fetch(`/api/keywords?${params.toString()}`);
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Keyword research failed');
+      if (!res.ok) {
+        notifyPaywallFromResponse(res.status, json);
+        throw new Error(json.error || 'Keyword research failed');
+      }
+      dispatchQuotaRefresh();
       setData(json as KeywordResearchResult);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Keyword research failed');
