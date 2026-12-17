@@ -8,10 +8,13 @@ import {
   ensureDbReady,
   fetchSingleThumbnailVector,
   hashClientIp,
+  hybridYouTube,
   isPrivateOrReservedIp,
   resetDbForTesting,
   runAiCompletion,
   safeFetchExternal,
+  saveOutlier,
+  setCached,
   SsrfBlockedError,
   testAiProvider,
 } from '../src/index.js';
@@ -205,6 +208,128 @@ describe('security/ssrf & rate-limit', () => {
         baseUrl: 'http://127.0.0.1:8080/v1',
       }),
     ).rejects.toThrow(SsrfBlockedError);
+
+    // Custom HTTPS endpoint in Cloud Mode must disallow HTTP redirects (redirect: 'error')
+    let capturedRedirect: RequestRedirect | undefined;
+    vi.stubGlobal(
+      'fetch',
+      (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        capturedRedirect = init?.redirect;
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: 'OK' } }],
+          }),
+          { status: 200 },
+        );
+      }) as typeof fetch,
+    );
+
+    const customRes = await runAiCompletion({
+      provider: 'custom',
+      model: 'gpt-4o-mini',
+      apiKey: 'sk-test',
+      baseUrl: 'https://1.1.1.1/v1',
+      systemPrompt: 'sys',
+      userPrompt: 'hi',
+    });
+    expect(customRes.text).toBe('OK');
+    expect(capturedRedirect).toBe('error');
+  });
+
+  it('rehydrates per-workspace isSaved state on shared researchKeywords cache hits', async () => {
+    const vidId = 'kwVid000001';
+    await saveOutlier({
+      workspaceId: 'ws-kw-a',
+      videoId: vidId,
+      channelId: 'UCkwChan0000000000000001',
+      outlierScore: 4.5,
+      notes: 'Saved in A only',
+    });
+
+    await setCached(
+      'kw:v1:tenant-isolation-kw:en:US:true:true',
+      {
+        seed: 'tenant-isolation-kw',
+        hl: 'en',
+        gl: 'US',
+        suggestions: [{ keyword: 'tenant-isolation-kw', category: 'direct', rank: 1 }],
+        competition: {
+          keyword: 'tenant-isolation-kw',
+          demandProxy: 50,
+          competitionScore: 40,
+          opportunityScore: 60,
+          verdict: 'balanced',
+          smallChannelBreakthroughs: 1,
+          medianTopViews: 10_000,
+          topVideos: [
+            {
+              video: {
+                id: vidId,
+                channelId: 'UCkwChan0000000000000001',
+                title: 'Shared Cache Video',
+                description: null,
+                thumbnailUrl: 'https://i.ytimg.com/vi/kwVid000001/hqdefault.jpg',
+                publishedAt: new Date().toISOString(),
+                publishedText: '1d ago',
+                durationSeconds: 300,
+                isShort: false,
+                viewCount: 10_000,
+                likeCount: null,
+                commentCount: null,
+                tags: [],
+                source: 'innertube',
+                fetchedAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              },
+              channel: null,
+              outlier: {
+                outlierScore: 4.5,
+                baselineMedianViews: 2000,
+                baselineMedianVph: 10,
+                ageHours: 24,
+                viewsPerHour: 400,
+                viewsPerDay: 9600,
+                velocityRatio: 2,
+                logZScore: 1.5,
+                rankInLast10: 1,
+                engagementRate: null,
+                confidence: 'medium',
+                tier: 'strong',
+                sampleSize: 10,
+                formatCompared: 'long',
+              },
+              titlePatterns: {
+                hasNumber: false,
+                hasYear: false,
+                hasQuestion: false,
+                hasBrackets: false,
+                hasNegation: false,
+                hasTimeframe: false,
+                hasFirstPerson: false,
+                wordCount: 3,
+                charCount: 18,
+                uppercaseRatio: 0.15,
+              },
+              seoAudit: { score: 80, grade: 'B', items: [] },
+              // Simulate stale leaked isSaved: true in cache
+              isSaved: true,
+            },
+          ],
+        },
+        fetchedAt: new Date().toISOString(),
+      },
+      60_000,
+    );
+
+    const resB = await hybridYouTube.researchKeywords('tenant-isolation-kw', {
+      workspaceId: 'ws-kw-b',
+    });
+    expect(resB.competition?.topVideos[0]?.isSaved).toBe(false);
+
+    const resA = await hybridYouTube.researchKeywords('tenant-isolation-kw', {
+      workspaceId: 'ws-kw-a',
+    });
+    expect(resA.competition?.topVideos[0]?.isSaved).toBe(true);
   });
 
   it('enforces fixed-window rate limits and hashes IPs deterministically with salt', async () => {

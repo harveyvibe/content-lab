@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   isCloudMode,
   requireVaultSecretForCloud,
@@ -12,6 +13,7 @@ const SAVED_ENV = { ...process.env };
 afterEach(() => {
   process.env = { ...SAVED_ENV };
   resetDbForTesting();
+  vi.restoreAllMocks();
 });
 
 describe('config/runtime & remote database resolution', () => {
@@ -50,5 +52,60 @@ describe('config/runtime & remote database resolution', () => {
     await expect(resolveVaultMasterKey()).rejects.toThrow(
       /CONTENT_LAB_VAULT_SECRET/,
     );
+  });
+
+  it('skips fs.mkdirSync and WAL/busy_timeout pragmas during ensureDbReady() on remote libsql:// URL', async () => {
+    vi.resetModules();
+    process.env.TURSO_DATABASE_URL = 'libsql://content-lab-prod.turso.io';
+    process.env.TURSO_AUTH_TOKEN = 'turso-token-abc';
+    process.env.CONTENT_LAB_CLOUD_MODE = 'true';
+
+    const executedSql: string[] = [];
+    const createdConfigs: Array<{ url: string; authToken?: string }> = [];
+    const mkdirSpy = vi.spyOn(fs, 'mkdirSync');
+
+    vi.doMock('@libsql/client', () => ({
+      createClient: vi.fn((cfg: { url: string; authToken?: string }) => {
+        createdConfigs.push(cfg);
+        return {
+          execute: vi.fn(async (stmt: string | { sql: string }) => {
+            const sql = typeof stmt === 'string' ? stmt : stmt.sql;
+            executedSql.push(sql);
+            return { rows: [], columns: [], columnTypes: [], rowsAffected: 0 };
+          }),
+          batch: vi.fn(async () => []),
+          close: vi.fn(),
+          transaction: vi.fn(),
+        };
+      }),
+    }));
+
+    let resetRemoteDb: (() => void) | null = null;
+    try {
+      const clientMod = await import('../src/db/client.js');
+      resetRemoteDb = clientMod.resetDbForTesting;
+      await clientMod.ensureDbReady();
+
+      expect(createdConfigs).toEqual([
+        {
+          url: 'libsql://content-lab-prod.turso.io',
+          authToken: 'turso-token-abc',
+        },
+      ]);
+      expect(mkdirSpy).not.toHaveBeenCalled();
+      expect(
+        executedSql.some((s) => /PRAGMA\s+journal_mode/i.test(s)),
+      ).toBe(false);
+      expect(
+        executedSql.some((s) => /PRAGMA\s+busy_timeout/i.test(s)),
+      ).toBe(false);
+      expect(
+        executedSql.some((s) => /CREATE TABLE IF NOT EXISTS user/i.test(s)),
+      ).toBe(true);
+    } finally {
+      resetRemoteDb?.();
+      vi.doUnmock('@libsql/client');
+      vi.resetModules();
+    }
   });
 });

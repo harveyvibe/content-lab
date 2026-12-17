@@ -10,6 +10,7 @@ import type {
   DemonetizationAiReview,
   DemonetizationAuditResult,
   EnrichedVideo,
+  KeywordCompetitionResult,
   KeywordResearchResult,
   NicheOutlierSearchFilters,
   NicheOutlierSearchResult,
@@ -131,6 +132,36 @@ function resolveYouTubeApiKeys(
     ...getSystemYouTubeApiKeyPool(),
   ].filter((k): k is string => Boolean(k));
   return Array.from(new Set(candidates));
+}
+
+function stripCompetitionSavedState(
+  competition: KeywordCompetitionResult | null,
+): KeywordCompetitionResult | null {
+  if (!competition) return null;
+  return {
+    ...competition,
+    topVideos: competition.topVideos.map(({ isSaved: _ignored, ...rest }) => rest),
+  };
+}
+
+async function rehydrateCompetitionSavedState(
+  competition: KeywordCompetitionResult | null,
+  workspaceId: string,
+): Promise<KeywordCompetitionResult | null> {
+  if (!competition || competition.topVideos.length === 0) {
+    return competition;
+  }
+  const savedSet = await getSavedVideoIds(
+    competition.topVideos.map((v) => v.video.id),
+    workspaceId,
+  );
+  return {
+    ...competition,
+    topVideos: competition.topVideos.map((v) => ({
+      ...v,
+      isSaved: savedSet.has(v.video.id),
+    })),
+  };
 }
 
 async function mapWithConcurrency<T, R>(
@@ -827,12 +858,21 @@ export class HybridYouTubeClient {
     const settings = await getStoredSettings();
     const hl = options.hl || settings.defaultHl || 'en';
     const gl = options.gl || settings.defaultGl || 'US';
+    const workspaceId = options.workspaceId ?? 'default';
     const expandQuestions = options.expandQuestions !== false;
     const analyzeCompetition = options.analyzeCompetition !== false;
 
     const cacheKey = `kw:v1:${trimmed.toLowerCase()}:${hl}:${gl}:${expandQuestions}:${analyzeCompetition}`;
     const cached = await getCached<KeywordResearchResult>(cacheKey);
-    if (cached) return cached;
+    if (cached) {
+      return {
+        ...cached,
+        competition: await rehydrateCompetitionSavedState(
+          cached.competition,
+          workspaceId,
+        ),
+      };
+    }
 
     const suggestions = await expandKeywordSuggestions(trimmed, {
       hl,
@@ -850,7 +890,7 @@ export class HybridYouTubeClient {
         limit: 12,
         sortBy: 'views',
         youtubeApiKeyOverride: options.youtubeApiKeyOverride,
-        workspaceId: options.workspaceId,
+        workspaceId,
       });
       competition = computeKeywordCompetitionMetrics(trimmed, searchRes.videos);
     }
@@ -864,7 +904,14 @@ export class HybridYouTubeClient {
       fetchedAt: new Date().toISOString(),
     };
 
-    await setCached(cacheKey, result, KEYWORD_CACHE_TTL_MS);
+    await setCached(
+      cacheKey,
+      {
+        ...result,
+        competition: stripCompetitionSavedState(competition),
+      },
+      KEYWORD_CACHE_TTL_MS,
+    );
     return result;
   }
 

@@ -164,6 +164,7 @@ describe('db/repo', () => {
     const changes = await listRecentPackagingChanges(['UCchan000000000000000001']);
     expect(changes.length).toBe(1);
     expect(changes[0]?.videoId).toBe('vid00000001');
+    expect(await listRecentPackagingChanges([])).toEqual([]);
   });
 
   it('supports Swipe File and Watchlist CRUD', async () => {

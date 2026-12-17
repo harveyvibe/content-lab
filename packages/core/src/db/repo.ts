@@ -367,6 +367,9 @@ export async function getVideoSnapshots(
 export async function listRecentPackagingChanges(
   channelIds?: string[],
 ): Promise<Array<VideoSnapshot & { channelId: string; channelTitle: string | null }>> {
+  if (Array.isArray(channelIds) && channelIds.length === 0) {
+    return [];
+  }
   const db = await ensureDbReady();
   const rows = await db
     .select({

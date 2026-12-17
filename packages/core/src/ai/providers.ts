@@ -206,6 +206,7 @@ async function callOpenAiCompatible(
     method: 'POST',
     headers,
     signal,
+    redirect: isCloudMode() ? 'error' : 'follow',
     body: JSON.stringify({
       model: req.model,
       temperature: req.temperature ?? 0.4,
