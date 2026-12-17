@@ -1,3 +1,4 @@
+import { ProxyAgent, fetch as undiciFetch } from 'undici';
 import type { ProxyPoolStats } from '../types.js';
 
 interface ProxyNodeState {
@@ -7,6 +8,14 @@ interface ProxyNodeState {
   failCount: number;
   cooldownUntilMs: number;
 }
+
+export interface CreateProxiedFetchOptions {
+  maxRetries?: number;
+  baseFetch?: typeof fetch;
+  agentFactory?: (proxyUrl: string) => unknown;
+}
+
+type FetchInitWithDispatcher = RequestInit & { dispatcher?: unknown };
 
 export function maskProxyUrl(rawUrl: string): string {
   try {
@@ -106,3 +115,122 @@ export function createProxyPoolFromEnv(
 }
 
 export const defaultProxyPool = createProxyPoolFromEnv();
+
+async function resolveRetryableFetchArgs(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+): Promise<{ target: RequestInfo | URL; baseInit: RequestInit }> {
+  if (typeof input === 'string' || input instanceof URL) {
+    return { target: input, baseInit: init ?? {} };
+  }
+
+  // Request instance (e.g. from youtubei.js HTTPClient): normalize to URL + RequestInit
+  // so retries across proxies never hit "body already used" or cross-realm Request mismatch.
+  const method = init?.method ?? input.method;
+  const rawHeaders = init?.headers ?? input.headers;
+  const headers =
+    rawHeaders instanceof Headers
+      ? Object.fromEntries(rawHeaders.entries())
+      : rawHeaders;
+  const redirect = init?.redirect ?? input.redirect;
+  const signal = init?.signal ?? input.signal;
+  let body = init?.body;
+  if (
+    body === undefined &&
+    input.body !== null &&
+    method !== 'GET' &&
+    method !== 'HEAD'
+  ) {
+    body = await input.clone().arrayBuffer();
+  }
+
+  const normalizedInit: RequestInit = {
+    ...init,
+    method,
+    headers,
+    redirect,
+    signal,
+    ...(body !== undefined ? { body } : {}),
+  };
+
+  return { target: input.url, baseInit: normalizedInit };
+}
+
+export function createProxiedFetch(
+  pool: ProxyPool,
+  options: CreateProxiedFetchOptions = {},
+): typeof fetch {
+  const maxRetries = Math.max(0, options.maxRetries ?? 2);
+  const agentCache = new Map<string, unknown>();
+
+  const getDispatcher = (proxyUrl: string): unknown => {
+    let cached = agentCache.get(proxyUrl);
+    if (!cached) {
+      cached = options.agentFactory
+        ? options.agentFactory(proxyUrl)
+        : new ProxyAgent(proxyUrl);
+      agentCache.set(proxyUrl, cached);
+    }
+    return cached;
+  };
+
+  return (async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response> => {
+    if (!pool.hasProxies) {
+      const directFetch = options.baseFetch ?? fetch;
+      return directFetch(input, init);
+    }
+
+    const proxyFetch =
+      options.baseFetch ?? (undiciFetch as unknown as typeof fetch);
+    const { target, baseInit } = await resolveRetryableFetchArgs(input, init);
+
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+      const proxyUrl = pool.nextProxy();
+      if (!proxyUrl) {
+        const directFetch = options.baseFetch ?? fetch;
+        return directFetch(input, init);
+      }
+
+      const dispatcher = getDispatcher(proxyUrl);
+      const nextInit: FetchInitWithDispatcher = {
+        ...baseInit,
+        dispatcher,
+      };
+
+      try {
+        const res = await proxyFetch(target, nextInit);
+        if (res.status === 429 || res.status === 403 || res.status >= 500) {
+          pool.markFailed(proxyUrl);
+          if (attempt < maxRetries) {
+            await res.body?.cancel().catch(() => {});
+            continue;
+          }
+          return res;
+        }
+        if (res.status >= 200 && res.status < 300) {
+          pool.markSuccess(proxyUrl);
+        }
+        return res;
+      } catch (err) {
+        if (baseInit.signal?.aborted) {
+          throw err;
+        }
+        pool.markFailed(proxyUrl);
+        lastError = err;
+        if (attempt >= maxRetries) {
+          throw err;
+        }
+      }
+    }
+
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('Proxied fetch failed across all retries.');
+  }) as typeof fetch;
+}
+
+export const proxiedFetch: typeof fetch = createProxiedFetch(defaultProxyPool);
