@@ -88,7 +88,6 @@ export interface OutlierTierMeta {
   tier: OutlierTier;
   label: string;
   thresholdLabel: string;
-  badgeClass: string;
   accentHex: string;
 }
 
@@ -97,55 +96,34 @@ const TIER_MAP: Record<OutlierTier, OutlierTierMeta> = {
     tier: 'mega',
     label: 'Mega Outlier',
     thresholdLabel: '10x+',
-    badgeClass:
-      'bg-rose-500/20 text-rose-300 border border-rose-500/40 shadow-[0_0_16px_rgba(244,63,94,0.28)]',
-    accentHex: '#f43f5e',
+    accentHex: '#e11d48',
   },
   strong: {
     tier: 'strong',
     label: 'Strong Outlier',
     thresholdLabel: '3x – 9.9x',
-    badgeClass:
-      'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-[0_0_14px_rgba(245,158,11,0.22)]',
-    accentHex: '#f59e0b',
+    accentHex: '#d97706',
   },
   above_avg: {
     tier: 'above_avg',
     label: 'Above Average',
     thresholdLabel: '1.5x – 2.9x',
-    badgeClass: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40',
-    accentHex: '#10b981',
+    accentHex: '#059669',
   },
   normal: {
     tier: 'normal',
     label: 'Baseline',
     thresholdLabel: '0.7x – 1.4x',
-    badgeClass: 'bg-zinc-700/50 text-zinc-300 border border-zinc-600/50',
-    accentHex: '#71717a',
+    accentHex: '#94a3b8',
   },
   underperforming: {
     tier: 'underperforming',
     label: 'Below Baseline',
     thresholdLabel: '< 0.7x',
-    badgeClass: 'bg-zinc-800/70 text-zinc-400 border border-zinc-700/60',
-    accentHex: '#52525b',
+    accentHex: '#64748b',
   },
 };
 
 export function getOutlierTierMeta(tier: OutlierTier): OutlierTierMeta {
   return TIER_MAP[tier];
-}
-
-export function formatMicroUsd(micros: number): string {
-  if (!Number.isFinite(micros)) return '$0.00';
-  const sign = micros < 0 ? '-' : '';
-  const absDollars = Math.abs(micros) / 1_000_000;
-  if (absDollars === 0) return '$0.00';
-  if (absDollars < 0.01) {
-    return `${sign}$${absDollars.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')}`;
-  }
-  if (absDollars < 1) {
-    return `${sign}$${absDollars.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}`;
-  }
-  return `${sign}$${absDollars.toFixed(2)}`;
 }

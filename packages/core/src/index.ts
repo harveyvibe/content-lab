@@ -1,20 +1,24 @@
 export * from './types.js';
 export * from './format.js';
-export * as authSchema from './db/auth-schema.js';
+export * as coreSchema from './db/schema.js';
 
 export {
-  isCloudMode,
-  isVercelRuntime,
-  requireVaultSecretForCloud,
-  resolveDatabaseConfig,
+  resolveLocalDatabaseConfig,
+  resolveLocalDbPath,
+  toLibsqlFileUrl,
   type ResolvedDatabaseConfig,
-} from './config/runtime.js';
+} from './db/path.js';
 
 export {
+  configureDatabase,
   ensureDbReady,
   getDb,
+  getRawLibsqlClient,
+  getTableColumns,
   resolveDbPath,
   resetDbForTesting,
+  type ContentLabDb,
+  type DatabaseAdapterConfig,
 } from './db/client.js';
 
 export {
@@ -117,6 +121,12 @@ export {
   parseViewCountText,
 } from './youtube/parser.js';
 
+export {
+  getYouTubeFetch,
+  setYouTubeFetch,
+  youtubeFetch,
+} from './youtube/transport.js';
+
 export { fetchChannelRssFeed } from './youtube/rss.js';
 
 export {
@@ -150,16 +160,6 @@ export {
 } from './youtube/hybrid.js';
 
 export {
-  createProxiedFetch,
-  createProxyPoolFromEnv,
-  defaultProxyPool,
-  maskProxyUrl,
-  proxiedFetch,
-  ProxyPool,
-  type CreateProxiedFetchOptions,
-} from './youtube/proxy.js';
-
-export {
   assertSafeExternalUrl,
   isPrivateOrReservedIp,
   safeFetchExternal,
@@ -169,78 +169,19 @@ export {
 } from './security/ssrf.js';
 
 export {
-  checkRateLimit,
-  hashClientIp,
-  type CheckRateLimitInput,
-  type CheckRateLimitResult,
-} from './security/rate-limit.js';
-
-export {
-  decryptVaultSecret,
-  encryptVaultSecret,
-  generateGatewayApiKey,
-  hashApiKey,
-  resolveVaultMasterKey,
-  verifyHmacSha256Signature,
-  verifyPolarStandardWebhook,
-} from './gateway/crypto.js';
-
-export {
   getCatalogTool,
   listCatalogTools,
   TOOL_CATALOG,
   toPublicCatalogEntry,
   type CatalogToolEntry,
-} from './gateway/catalog.js';
+} from './tools/catalog.js';
 
 export {
-  authenticateGatewayApiKey,
-  chargeWorkspaceToolCall,
-  commitWorkspaceCreditLedger,
-  createGatewayApiKey,
-  creditWorkspace,
-  DEFAULT_DAILY_SPEND_CAP_MICROS,
-  DEFAULT_STARTER_BALANCE_MICROS,
-  DEFAULT_WORKSPACE_ID,
-  deleteByokVaultSecret,
-  ensureDefaultWorkspace,
-  ensureUserWorkspace,
-  ensureWorkspace,
-  findMatchingVaultByok,
-  FREE_AUDIT_TOOL_IDS,
-  FREE_TRIAL_TOOL_IDS,
-  getAllToolsTelemetry,
-  getDecryptedByokSecret,
-  getTodaySpendMicros,
-  getWorkspace,
-  listByokVaultSecrets,
-  listCreditLedger,
-  listGatewayApiKeys,
-  listToolCallLogs,
-  MAX_FREE_TRIAL_ACCOUNTS_PER_IP,
-  recordToolCallLog,
-  refundWorkspaceReservation,
-  reserveWorkspaceExecution,
-  revokeGatewayApiKey,
-  setWorkspaceProStatus,
-  updateWorkspaceSpendCap,
-  upsertByokVaultSecret,
-  type ReservedExecutionHandle,
-} from './gateway/billing.js';
-
-export {
-  executeGatewayTool,
-  type ExecuteGatewayToolRequest,
-} from './gateway/executor.js';
-
-export {
-  processBillingWebhook,
-  type BillingWebhookResult,
-} from './gateway/webhooks.js';
-
-export { createPolarCheckoutSession } from './gateway/polar.js';
-
-export { renderLlmsTxt, renderSkillMd } from './gateway/llms.js';
+  executeTool,
+  runDefaultToolHandler,
+  type ExecuteToolRequest,
+  type ToolAiOverride,
+} from './tools/executor.js';
 
 export {
   DEFAULT_MODELS_BY_PROVIDER,
@@ -248,6 +189,10 @@ export {
   resolveAiConfig,
   runAiCompletion,
   testAiProvider,
+  type AiCompletionRequest,
+  type AiCompletionResponse,
+  type AiPolicyOptions,
+  type ResolvedAiConfig,
 } from './ai/providers.js';
 
 export {

@@ -1,0 +1,35 @@
+{
+  "name": "@content-lab/saas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/run-next.mjs dev",
+    "build": "next build",
+    "start": "node scripts/run-next.mjs start",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@content-lab/cloud": "*",
+    "@content-lab/core": "*",
+    "@content-lab/mcp": "*",
+    "@content-lab/ui": "*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "better-auth": "^1.7.30",
+    "lucide-react": "^1.92.0",
+    "next": "^16.5.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-is": "^19.3.1",
+    "recharts": "^3.11.3",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.8.0"
+  }
+}

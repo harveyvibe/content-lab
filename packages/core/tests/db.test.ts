@@ -12,7 +12,6 @@ import {
   getPublicSettings,
   getStoredSettings,
   getVideoSnapshots,
-  getWorkspace,
   listPortfolioChannels,
   listRecentPackagingChanges,
   listSavedOutliers,
@@ -381,20 +380,6 @@ describe('db/repo', () => {
       sql: 'INSERT INTO ai_analyses (video_id, task_type, provider, model, result_json, created_at) VALUES (?, ?, ?, ?, ?, ?);',
       args: ['legvid00001', 'outlier_breakdown', 'gemini', 'gemini-2.5-flash', '{"rawMarkdown":"legacy"}', now],
     });
-
-    await legacyClient.execute(`CREATE TABLE gateway_workspaces (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      plan TEXT NOT NULL DEFAULT 'free_local',
-      balance_micros INTEGER NOT NULL DEFAULT 1000000,
-      daily_spend_cap_micros INTEGER NOT NULL DEFAULT 5000000,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );`);
-    await legacyClient.execute({
-      sql: 'INSERT INTO gateway_workspaces (id, name, plan, balance_micros, daily_spend_cap_micros, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?);',
-      args: ['default', 'Personal Studio', 'free_local', 750000, 5000000, now, now],
-    });
     legacyClient.close();
 
     process.env.CONTENT_LAB_DB_PATH = legacyDbPath;
@@ -430,11 +415,6 @@ describe('db/repo', () => {
 
       expect(await getAiAnalysesForVideo('legvid00001', 'default')).toHaveLength(1);
       expect(await getAiAnalysesForVideo('legvid00001', 'ws-new')).toHaveLength(0);
-
-      const ws = await getWorkspace('default');
-      expect(ws.balanceMicros).toBe(750_000);
-      expect(ws.freeAuditsLimit).toBe(1);
-      expect(ws.freeTrialsLimit).toBe(3);
     } finally {
       process.env.CONTENT_LAB_DB_PATH = tempDbPath;
       resetDbForTesting();

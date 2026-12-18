@@ -1,0 +1,59 @@
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --cl-canvas: #09090B;
+  --cl-surface: #111115;
+  --cl-surface-subtle: #18181E;
+
+  /* Borders & Elevation */
+  --cl-border: #232329;
+  --cl-border-strong: #3F3F46;
+  --cl-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --cl-card-shadow-hover: 0 10px 30px rgba(0, 0, 0, 0.45);
+
+  /* Ink */
+  --cl-ink: #F4F4F5;
+  --cl-ink-secondary: #A1A1AA;
+  --cl-ink-muted: #71717A;
+
+  /* Brand & Semantic Accents */
+  --cl-accent: #6366F1;
+  --cl-accent-hover: #4F46E5;
+  --cl-accent-soft: rgba(99, 102, 241, 0.16);
+  --cl-accent-ink: #C7D2FE;
+
+  --cl-warm: #F97316;
+  --cl-warm-soft: rgba(249, 115, 22, 0.14);
+
+  --cl-success: #34D399;
+  --cl-success-soft: rgba(16, 185, 129, 0.14);
+  --cl-warning: #FBBF24;
+  --cl-warning-soft: rgba(245, 158, 11, 0.14);
+  --cl-danger: #FB7185;
+  --cl-danger-soft: rgba(244, 63, 94, 0.14);
+
+  /* Outlier Tier Badges */
+  --cl-tier-mega-bg: rgba(244, 63, 94, 0.2);
+  --cl-tier-mega-fg: #FDA4AF;
+  --cl-tier-mega-border: rgba(244, 63, 94, 0.4);
+  --cl-tier-strong-bg: rgba(245, 158, 11, 0.2);
+  --cl-tier-strong-fg: #FCD34D;
+  --cl-tier-strong-border: rgba(245, 158, 11, 0.4);
+  --cl-tier-above-bg: rgba(16, 185, 129, 0.2);
+  --cl-tier-above-fg: #6EE7B7;
+  --cl-tier-above-border: rgba(16, 185, 129, 0.4);
+  --cl-tier-normal-bg: rgba(63, 63, 70, 0.55);
+  --cl-tier-normal-fg: #D4D4D8;
+  --cl-tier-normal-border: rgba(82, 82, 91, 0.6);
+  --cl-tier-low-bg: rgba(39, 39, 42, 0.75);
+  --cl-tier-low-fg: #A1A1AA;
+  --cl-tier-low-border: rgba(63, 63, 70, 0.65);
+
+  /* Charts */
+  --cl-chart-grid: #232329;
+  --cl-chart-axis: #71717A;
+  --cl-chart-median: #818CF8;
+  --cl-chart-bar: #6366F1;
+  --cl-chart-cursor: rgba(99, 102, 241, 0.12);
+}

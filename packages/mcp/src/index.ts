@@ -5,7 +5,7 @@ import { createContentLabMcpServer } from './server.js';
 
 async function main() {
   await ensureDbReady();
-  const server = createContentLabMcpServer({ transport: 'mcp_stdio' });
+  const server = createContentLabMcpServer();
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error('Content Lab MCP server running on stdio');

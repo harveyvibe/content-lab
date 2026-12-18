@@ -1,8 +1,12 @@
 import type { AiProviderId, StoredSettings } from '../types.js';
-import { isCloudMode } from '../config/runtime.js';
 import { assertSafeExternalUrl, safeFetchExternal } from '../security/ssrf.js';
 
-export interface AiCompletionRequest {
+export interface AiPolicyOptions {
+  strictSsrf?: boolean;
+  allowLocalOllama?: boolean;
+}
+
+export interface AiCompletionRequest extends AiPolicyOptions {
   provider: AiProviderId;
   model: string;
   apiKey?: string;
@@ -170,7 +174,7 @@ async function callOpenAiCompatible(
     throw new Error(`Missing Base URL for ${req.provider} provider.`);
   }
   if (
-    isCloudMode() &&
+    req.strictSsrf &&
     (req.provider === 'custom' || (req.baseUrl && baseUrl !== defaultBase))
   ) {
     await assertSafeExternalUrl(baseUrl);
@@ -206,7 +210,7 @@ async function callOpenAiCompatible(
     method: 'POST',
     headers,
     signal,
-    redirect: isCloudMode() ? 'error' : 'follow',
+    redirect: req.strictSsrf ? 'error' : 'follow',
     body: JSON.stringify({
       model: req.model,
       temperature: req.temperature ?? 0.4,
@@ -344,8 +348,8 @@ async function callOllama(
   req: AiCompletionRequest,
   signal: AbortSignal,
 ): Promise<AiCompletionResponse> {
-  if (isCloudMode()) {
-    throw new Error('Local Ollama is disabled in Cloud Mode.');
+  if (req.allowLocalOllama === false) {
+    throw new Error('Local Ollama is disabled in this environment.');
   }
   const baseUrl = (req.baseUrl || 'http://127.0.0.1:11434').replace(/\/+$/, '');
   const message: Record<string, unknown> = {
@@ -392,11 +396,12 @@ async function callOllama(
 
 export async function testAiProvider(
   config: ResolvedAiConfig,
+  options: AiPolicyOptions = {},
 ): Promise<{ ok: boolean; reply: string; provider: AiProviderId; model: string }> {
-  if (isCloudMode() && config.provider === 'ollama') {
-    throw new Error('Local Ollama is disabled in Cloud Mode.');
+  if (options.allowLocalOllama === false && config.provider === 'ollama') {
+    throw new Error('Local Ollama is disabled in this environment.');
   }
-  if (isCloudMode() && config.provider === 'custom') {
+  if (options.strictSsrf && config.provider === 'custom') {
     await assertSafeExternalUrl(config.baseUrl);
   }
   const result = await runAiCompletion({
@@ -404,6 +409,8 @@ export async function testAiProvider(
     model: config.model,
     apiKey: config.apiKey,
     baseUrl: config.baseUrl,
+    strictSsrf: options.strictSsrf,
+    allowLocalOllama: options.allowLocalOllama,
     systemPrompt: 'You are a connection check responder. Reply with concise confirmation.',
     userPrompt: 'Reply with: OK',
     temperature: 0,
