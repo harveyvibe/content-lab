@@ -144,26 +144,22 @@ export function McpSetupClient({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <section className="relative overflow-hidden rounded-3xl border border-cl-border bg-gradient-to-br from-cl-surface-subtle via-cl-surface to-cl-canvas p-6 sm:p-8">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-cl-accent/15 blur-3xl" />
-        <div className="relative flex flex-wrap items-start justify-between gap-4">
+      <section className="rounded-2xl border border-cl-border bg-cl-surface p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-3xl">
-            <Badge variant="accent" className="rounded-full px-3 py-1">
-              <Terminal className="h-3.5 w-3.5" />
-              Local Stdio MCP · clab CLI · 7 Creator Agent Skills
-            </Badge>
-            <h1 className="mt-3 text-2xl font-bold tracking-tight text-cl-ink sm:text-3xl">
-              Connect Claude, Cursor &amp; Codex to Your Local Content Lab
+            <h1 className="text-2xl font-bold tracking-tight text-cl-ink">
+              Local Stdio MCP, CLI &amp; Creator Agent Skills
             </h1>
             <p className="mt-1.5 text-sm leading-relaxed text-cl-ink-secondary">
-              Run <code className="font-mono text-cl-accent-ink">@content-lab/mcp</code> directly over stdio against your local SQLite database and BYOK / Ollama configuration—zero remote backend required.
+              Connect Claude Desktop, Claude Code, Cursor, Windsurf, or Codex to{' '}
+              <code className="font-mono text-cl-accent-ink">@content-lab/mcp</code> over stdio against your local SQLite database and BYOK or Ollama setup.
             </p>
           </div>
           <Link
             href="/settings"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-cl-border bg-cl-surface px-3.5 py-2 text-xs font-semibold text-cl-ink hover:border-cl-accent/50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-cl-border bg-cl-surface-subtle px-3.5 py-2 text-xs font-semibold text-cl-ink transition-[transform,border-color] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.97] hover:border-cl-border-strong"
           >
-            <Settings className="h-3.5 w-3.5 text-cl-accent" />
+            <Settings className="h-3.5 w-3.5 text-cl-accent" aria-hidden="true" />
             Configure BYOK &amp; Ollama
           </Link>
         </div>

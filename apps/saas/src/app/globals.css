@@ -7,7 +7,8 @@ html {
   color-scheme: light;
   background-color: var(--cl-canvas);
   color: var(--cl-ink);
-  -webkit-tap-highlight-color: rgba(79, 70, 229, 0.14);
+  caret-color: var(--cl-accent);
+  -webkit-tap-highlight-color: rgba(201, 51, 22, 0.14);
 }
 
 @media (pointer: fine) {

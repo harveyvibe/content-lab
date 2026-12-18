@@ -5,12 +5,12 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../lib/cn';
 
 export const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cl-accent/40 disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl text-xs font-semibold transition-[transform,background-color,border-color,color,opacity] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cl-accent/40 disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {
       variant: {
         primary:
-          'bg-cl-accent text-white shadow-sm hover:bg-cl-accent-hover',
+          'bg-cl-accent text-white hover:bg-cl-accent-hover',
         secondary:
           'bg-cl-surface-subtle text-cl-ink border border-cl-border hover:border-cl-border-strong',
         outline:
@@ -20,9 +20,9 @@ export const buttonVariants = cva(
         soft:
           'bg-cl-accent-soft text-cl-accent-ink hover:opacity-90',
         warm:
-          'bg-cl-warm text-white shadow-sm hover:opacity-95',
+          'bg-cl-warm text-white hover:opacity-95',
         danger:
-          'bg-cl-danger text-white shadow-sm hover:opacity-95',
+          'bg-cl-danger text-white hover:opacity-95',
       },
       size: {
         sm: 'h-8 px-3 text-xs',

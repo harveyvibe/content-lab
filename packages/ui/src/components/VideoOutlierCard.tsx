@@ -89,10 +89,7 @@ export function VideoOutlierCard({
   }
 
   return (
-    <article
-      className="group flex flex-col overflow-hidden rounded-2xl border border-cl-border bg-cl-surface transition hover:border-cl-accent/50"
-      style={{ boxShadow: 'var(--cl-card-shadow)' }}
-    >
+    <article className="group flex flex-col overflow-hidden rounded-2xl border border-cl-border bg-cl-surface transition-[border-color,transform] duration-200 ease-[var(--cl-ease-out)] hover:border-cl-border-strong">
       {/* Thumbnail */}
       <Link
         href={videoHref}
@@ -101,7 +98,7 @@ export function VideoOutlierCard({
         <img
           src={video.thumbnailUrl}
           alt={video.title}
-          className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+          className="h-full w-full object-cover transition-transform duration-300 ease-[var(--cl-ease-out)] group-hover:scale-[1.03]"
           loading="lazy"
         />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25" />
@@ -180,7 +177,7 @@ export function VideoOutlierCard({
             </div>
             <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-cl-border">
               <div
-                className="h-full rounded-full transition-all"
+                className="h-full rounded-full transition-[width] duration-300 ease-[var(--cl-ease-out)]"
                 style={{
                   width: `${ratioBarWidth}%`,
                   backgroundColor: tierMeta.accentHex,
@@ -189,7 +186,7 @@ export function VideoOutlierCard({
             </div>
             <div className="mt-2 flex items-center justify-between text-[11px] tabular-nums text-cl-ink-secondary">
               <span className="inline-flex items-center gap-1">
-                <TrendingUp className="h-3 w-3 text-cl-success" />
+                <TrendingUp className="h-3 w-3 text-cl-success" aria-hidden="true" />
                 {formatCompactNumber(outlier.viewsPerHour)} VPH
               </span>
               <span>
@@ -204,9 +201,9 @@ export function VideoOutlierCard({
           <div className="flex items-center gap-2">
             <Link
               href={videoHref}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-cl-accent-soft px-3 py-2 text-xs font-semibold text-cl-accent-ink ring-1 ring-cl-accent/25 transition hover:bg-cl-accent hover:text-white"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-cl-accent-soft px-3 py-2 text-xs font-semibold text-cl-accent-ink ring-1 ring-cl-accent/25 transition-[transform,background-color,color] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.98] hover:bg-cl-accent hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cl-accent/40"
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               Deep Dive &amp; AI
             </Link>
             <button
@@ -214,16 +211,17 @@ export function VideoOutlierCard({
               onClick={handleToggleSave}
               disabled={saving}
               title={saved ? 'Remove from Swipe File' : 'Save to Swipe File'}
-              className={`rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
+              aria-label={saved ? 'Remove from Swipe File' : 'Save to Swipe File'}
+              className={`rounded-xl border px-2.5 py-2 text-xs font-medium transition-[transform,background-color,border-color,color] duration-150 ease-[var(--cl-ease-out)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cl-accent/40 ${
                 saved
                   ? 'border-cl-warning/40 bg-cl-warning-soft text-cl-warning'
                   : 'border-cl-border bg-cl-surface text-cl-ink-secondary hover:border-cl-border-strong hover:text-cl-ink'
               }`}
             >
               {saved ? (
-                <BookmarkCheck className="h-3.5 w-3.5" />
+                <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
               ) : (
-                <Bookmark className="h-3.5 w-3.5" />
+                <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
               )}
             </button>
             <a
@@ -231,9 +229,10 @@ export function VideoOutlierCard({
               target="_blank"
               rel="noreferrer"
               title="Open on YouTube"
-              className="rounded-xl border border-cl-border bg-cl-surface p-2 text-cl-ink-secondary transition hover:border-cl-border-strong hover:text-cl-ink"
+              aria-label={`Open ${video.title} on YouTube`}
+              className="rounded-xl border border-cl-border bg-cl-surface p-2 text-cl-ink-secondary transition-[transform,border-color,color] duration-150 ease-[var(--cl-ease-out)] active:scale-95 hover:border-cl-border-strong hover:text-cl-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cl-accent/40"
             >
-              <ExternalLink className="h-3.5 w-3.5" />
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
           </div>
         </div>

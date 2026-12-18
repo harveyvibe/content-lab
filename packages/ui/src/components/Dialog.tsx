@@ -17,7 +17,7 @@ export const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      'fixed inset-0 z-50 bg-black/50 backdrop-blur-xs',
+      'cl-overlay fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px]',
       className,
     )}
     {...props}
@@ -36,7 +36,7 @@ export const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-cl-border bg-cl-surface p-6 text-cl-ink shadow-2xl focus:outline-none',
+        'cl-modal fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overscroll-contain rounded-2xl border border-cl-border-strong bg-cl-surface p-6 text-cl-ink shadow-2xl focus:outline-none',
         className,
       )}
       {...props}
@@ -44,10 +44,10 @@ export const DialogContent = React.forwardRef<
       {children}
       {!hideCloseButton && (
         <DialogPrimitive.Close
-          className="absolute right-4 top-4 rounded-lg p-1.5 text-cl-ink-muted transition hover:bg-cl-surface-subtle hover:text-cl-ink focus:outline-none focus:ring-2 focus:ring-cl-accent/40"
+          className="absolute right-4 top-4 rounded-lg p-1.5 text-cl-ink-muted transition-[transform,background-color,color] duration-150 ease-[var(--cl-ease-out)] active:scale-95 hover:bg-cl-surface-subtle hover:text-cl-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cl-accent/40"
           aria-label="Close"
         >
-          <X className="h-4 w-4" />
+          <X className="h-4 w-4" aria-hidden="true" />
         </DialogPrimitive.Close>
       )}
     </DialogPrimitive.Content>

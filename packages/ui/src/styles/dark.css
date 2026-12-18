@@ -1,30 +1,30 @@
 :root {
   color-scheme: dark;
 
-  /* Surfaces */
-  --cl-canvas: #09090B;
-  --cl-surface: #111115;
-  --cl-surface-subtle: #18181E;
+  /* Surfaces — Warm Carbon Obsidian */
+  --cl-canvas: #0A0A09;
+  --cl-surface: #131311;
+  --cl-surface-subtle: #1B1B18;
 
   /* Borders & Elevation */
-  --cl-border: #232329;
-  --cl-border-strong: #3F3F46;
+  --cl-border: #272622;
+  --cl-border-strong: #3E3C36;
   --cl-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --cl-card-shadow-hover: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --cl-card-shadow-hover: 0 12px 28px -8px rgba(0, 0, 0, 0.55);
 
   /* Ink */
-  --cl-ink: #F4F4F5;
-  --cl-ink-secondary: #A1A1AA;
-  --cl-ink-muted: #71717A;
+  --cl-ink: #F5F4F0;
+  --cl-ink-secondary: #A8A49B;
+  --cl-ink-muted: #827E75;
 
-  /* Brand & Semantic Accents */
-  --cl-accent: #6366F1;
-  --cl-accent-hover: #4F46E5;
-  --cl-accent-soft: rgba(99, 102, 241, 0.16);
-  --cl-accent-ink: #C7D2FE;
+  /* Brand & Semantic Accents — Signal Vermilion */
+  --cl-accent: #D63B1A;
+  --cl-accent-hover: #BD3012;
+  --cl-accent-soft: rgba(214, 59, 26, 0.16);
+  --cl-accent-ink: #FFA88F;
 
-  --cl-warm: #F97316;
-  --cl-warm-soft: rgba(249, 115, 22, 0.14);
+  --cl-warm: #F59E0B;
+  --cl-warm-soft: rgba(245, 158, 11, 0.14);
 
   --cl-success: #34D399;
   --cl-success-soft: rgba(16, 185, 129, 0.14);
@@ -43,17 +43,17 @@
   --cl-tier-above-bg: rgba(16, 185, 129, 0.2);
   --cl-tier-above-fg: #6EE7B7;
   --cl-tier-above-border: rgba(16, 185, 129, 0.4);
-  --cl-tier-normal-bg: rgba(63, 63, 70, 0.55);
-  --cl-tier-normal-fg: #D4D4D8;
-  --cl-tier-normal-border: rgba(82, 82, 91, 0.6);
-  --cl-tier-low-bg: rgba(39, 39, 42, 0.75);
-  --cl-tier-low-fg: #A1A1AA;
-  --cl-tier-low-border: rgba(63, 63, 70, 0.65);
+  --cl-tier-normal-bg: rgba(62, 60, 54, 0.55);
+  --cl-tier-normal-fg: #D6D3CB;
+  --cl-tier-normal-border: rgba(94, 91, 83, 0.6);
+  --cl-tier-low-bg: rgba(39, 38, 34, 0.75);
+  --cl-tier-low-fg: #A8A49B;
+  --cl-tier-low-border: rgba(62, 60, 54, 0.65);
 
   /* Charts */
-  --cl-chart-grid: #232329;
-  --cl-chart-axis: #71717A;
-  --cl-chart-median: #818CF8;
-  --cl-chart-bar: #6366F1;
-  --cl-chart-cursor: rgba(99, 102, 241, 0.12);
+  --cl-chart-grid: #272622;
+  --cl-chart-axis: #827E75;
+  --cl-chart-median: #FF8364;
+  --cl-chart-bar: #D63B1A;
+  --cl-chart-cursor: rgba(214, 59, 26, 0.12);
 }

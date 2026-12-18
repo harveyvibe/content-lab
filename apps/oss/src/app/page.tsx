@@ -8,7 +8,6 @@ import {
   Loader2,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Tv,
   Users,
 } from 'lucide-react';
@@ -18,7 +17,12 @@ import type {
   SearchSortBy,
   UploadDateFilter,
 } from '@content-lab/core/client';
-import { Badge, Button, VideoOutlierCard, toast } from '@content-lab/ui';
+import {
+  AnimatedNumber,
+  Button,
+  VideoOutlierCard,
+  toast,
+} from '@content-lab/ui';
 
 const PRESET_TOPICS = [
   'AI coding agents',
@@ -134,120 +138,138 @@ function OutlierFinderInner() {
   }
 
   return (
-    <div className="space-y-8">
-      {/* Hero Header */}
-      <section className="relative overflow-hidden rounded-3xl border border-cl-border bg-gradient-to-br from-cl-surface-subtle via-cl-surface to-cl-canvas p-6 sm:p-8">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-cl-accent/15 blur-3xl" />
-        <div className="relative max-w-3xl">
-          <Badge variant="accent" className="rounded-full px-3 py-1">
-            <Sparkles className="h-3.5 w-3.5" />
-            100% Free &amp; Open-Source · Zero-Key Hybrid Engine + Local BYOK &amp; Ollama
-          </Badge>
-
-          <h1 className="mt-4 text-2xl font-bold tracking-tight text-cl-ink sm:text-3xl">
-            Spot Breakout YouTube Outliers Before Your Niche Catches On
-          </h1>
-          <p className="mt-2 text-sm leading-relaxed text-cl-ink-secondary">
-            Score every video against its own channel&apos;s leave-one-out trimmed median baseline—surfacing true 2x–50x outliers, view velocity (VPH), and 1-of-10 rankings locally in SQLite.
-          </p>
-
-          {/* Search Mode Switcher */}
-          <div className="mt-5 inline-flex rounded-xl border border-cl-border bg-cl-canvas/90 p-1">
-            <button
-              type="button"
-              onClick={() => setSearchMode('niche')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                searchMode === 'niche'
-                  ? 'bg-cl-accent text-white'
-                  : 'text-cl-ink-secondary hover:text-cl-ink'
-              }`}
-            >
-              <Flame className="h-3.5 w-3.5" />
-              Search Niche Outliers
-            </button>
-            <button
-              type="button"
-              onClick={() => setSearchMode('channel')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                searchMode === 'channel'
-                  ? 'bg-cl-accent text-white'
-                  : 'text-cl-ink-secondary hover:text-cl-ink'
-              }`}
-            >
-              <Tv className="h-3.5 w-3.5" />
-              Analyze Channel (@handle / URL)
-            </button>
+    <div className="space-y-6">
+      {/* Workbench Command Header */}
+      <section className="rounded-2xl border border-cl-border bg-cl-surface p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-2xl">
+            <h1 className="text-2xl font-bold tracking-tight text-cl-ink">
+              Outlier Finder
+            </h1>
+            <p className="mt-1 text-sm leading-relaxed text-cl-ink-secondary">
+              Score every video against its channel&apos;s leave-one-out trimmed median baseline to surface 2x–50x breakouts, hourly velocity (VPH), and 1-of-10 rankings locally in SQLite.
+            </p>
           </div>
-
-          {/* Search Form */}
-          <form
-            onSubmit={handleSubmit}
-            className="mt-3 flex flex-col gap-2.5 sm:flex-row"
-          >
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-cl-ink-muted" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={
-                  searchMode === 'niche'
-                    ? 'Search any topic or niche (e.g., "AI coding agents", "home gym")...'
-                    : 'Enter @handle, channel URL, or UC... ID (e.g., @Fireship)...'
-                }
-                className="w-full rounded-2xl border border-cl-border-strong bg-cl-canvas py-3 pl-10 pr-4 text-sm text-cl-ink placeholder:text-cl-ink-muted focus:border-cl-accent focus:outline-none"
-              />
-            </div>
-            <Button
-              type="submit"
-              size="lg"
-              disabled={loading || !query.trim()}
-              className="rounded-2xl px-6"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Hydrating...
-                </>
-              ) : searchMode === 'niche' ? (
-                'Find Outliers'
-              ) : (
-                'Inspect Channel'
-              )}
-            </Button>
-          </form>
-
-          {/* Preset Niche Chips */}
-          {searchMode === 'niche' && (
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-medium text-cl-ink-muted">
-                Try a niche:
-              </span>
-              {PRESET_TOPICS.map((topic) => (
-                <button
-                  key={topic}
-                  type="button"
-                  onClick={() => {
-                    setQuery(topic);
-                    runSearch(topic);
-                  }}
-                  className="rounded-full border border-cl-border bg-cl-surface-subtle px-3 py-1 text-xs text-cl-ink-secondary transition hover:border-cl-accent/50 hover:text-cl-accent-ink"
-                >
-                  {topic}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="hidden items-center gap-2 font-mono text-[11px] text-cl-ink-muted sm:flex">
+            <span className="rounded-lg border border-cl-border bg-cl-canvas px-2.5 py-1">
+              Zero-Key Hybrid
+            </span>
+            <span className="rounded-lg border border-cl-border bg-cl-canvas px-2.5 py-1">
+              BYOK &amp; Ollama
+            </span>
+          </div>
         </div>
+
+        {/* Search Mode Switcher */}
+        <div className="mt-5 inline-flex rounded-xl border border-cl-border bg-cl-canvas p-1">
+          <button
+            type="button"
+            onClick={() => setSearchMode('niche')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-[transform,background-color,color] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.98] ${
+              searchMode === 'niche'
+                ? 'bg-cl-accent text-white'
+                : 'text-cl-ink-secondary hover:text-cl-ink'
+            }`}
+          >
+            <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+            Search Niche Outliers
+          </button>
+          <button
+            type="button"
+            onClick={() => setSearchMode('channel')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-[transform,background-color,color] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.98] ${
+              searchMode === 'channel'
+                ? 'bg-cl-accent text-white'
+                : 'text-cl-ink-secondary hover:text-cl-ink'
+            }`}
+          >
+            <Tv className="h-3.5 w-3.5" aria-hidden="true" />
+            Analyze Channel (@handle / URL)
+          </button>
+        </div>
+
+        {/* Search Form */}
+        <form
+          onSubmit={handleSubmit}
+          className="mt-3 flex flex-col gap-2.5 sm:flex-row"
+        >
+          <div className="relative flex-1">
+            <label htmlFor="oss-outlier-query" className="sr-only">
+              {searchMode === 'niche'
+                ? 'Search a YouTube niche or topic'
+                : 'Enter a YouTube channel handle or URL'}
+            </label>
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-cl-ink-muted"
+              aria-hidden="true"
+            />
+            <input
+              id="oss-outlier-query"
+              name="q"
+              type="text"
+              autoComplete="off"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                searchMode === 'niche'
+                  ? 'Search any topic or niche (e.g., “AI coding agents”, “home gym”)…'
+                  : 'Enter @handle, channel URL, or UC… ID (e.g., @Fireship)…'
+              }
+              className="h-11 w-full rounded-xl border border-cl-border-strong bg-cl-canvas pl-10 pr-4 text-sm text-cl-ink placeholder:text-cl-ink-muted transition-colors focus:border-cl-accent focus:outline-none focus:ring-2 focus:ring-cl-accent/20"
+            />
+          </div>
+          <Button
+            type="submit"
+            size="lg"
+            disabled={loading || !query.trim()}
+            className="px-6"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Hydrating…
+              </>
+            ) : searchMode === 'niche' ? (
+              'Find Outliers'
+            ) : (
+              'Inspect Channel'
+            )}
+          </Button>
+        </form>
+
+        {/* Preset Niche Chips */}
+        {searchMode === 'niche' && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[11px] font-medium text-cl-ink-muted">
+              Try a niche:
+            </span>
+            {PRESET_TOPICS.map((topic) => (
+              <button
+                key={topic}
+                type="button"
+                onClick={() => {
+                  setQuery(topic);
+                  runSearch(topic);
+                }}
+                className="rounded-lg border border-cl-border bg-cl-surface-subtle px-2.5 py-1 text-xs text-cl-ink-secondary transition-[transform,border-color,color] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.97] hover:border-cl-border-strong hover:text-cl-ink"
+              >
+                {topic}
+              </button>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Filter Bar */}
       {searchMode === 'niche' && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cl-border bg-cl-surface p-3.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-1 text-xs font-medium text-cl-ink-secondary">
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              Min Multiplier:
+        <section
+          aria-label="Search filters"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cl-border bg-cl-surface px-4 py-3"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 pr-1 text-xs font-medium text-cl-ink-secondary">
+              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+              Min Multiplier
             </span>
             {SCORE_FILTERS.map((sf) => (
               <button
@@ -257,9 +279,9 @@ function OutlierFinderInner() {
                   setMinScore(sf.value);
                   if (query.trim()) runSearch(undefined, sf.value);
                 }}
-                className={`rounded-lg px-2.5 py-1 font-mono text-xs font-semibold transition ${
+                className={`rounded-lg px-2.5 py-1 font-mono text-xs font-semibold transition-[transform,background-color,color] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.97] ${
                   minScore === sf.value
-                    ? 'bg-cl-accent-soft text-cl-accent-ink ring-1 ring-cl-accent/50'
+                    ? 'bg-cl-accent text-white'
                     : 'bg-cl-surface-subtle text-cl-ink-secondary hover:text-cl-ink'
                 }`}
               >
@@ -270,13 +292,14 @@ function OutlierFinderInner() {
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <select
+              aria-label="Video format"
               value={format}
               onChange={(e) => {
                 const next = e.target.value as 'all' | 'long' | 'short';
                 setFormat(next);
                 if (query.trim()) runSearch(undefined, undefined, next);
               }}
-              className="rounded-lg border border-cl-border bg-cl-canvas px-2.5 py-1.5 text-cl-ink focus:border-cl-accent focus:outline-none"
+              className="rounded-lg border border-cl-border bg-cl-canvas px-2.5 py-1.5 text-cl-ink focus:border-cl-accent focus:outline-none focus:ring-2 focus:ring-cl-accent/20"
             >
               <option value="all">All Formats</option>
               <option value="long">Long-form Only</option>
@@ -284,6 +307,7 @@ function OutlierFinderInner() {
             </select>
 
             <select
+              aria-label="Upload timeframe"
               value={uploadDate}
               onChange={(e) => {
                 const next = e.target.value as UploadDateFilter;
@@ -291,7 +315,7 @@ function OutlierFinderInner() {
                 if (query.trim())
                   runSearch(undefined, undefined, undefined, next);
               }}
-              className="rounded-lg border border-cl-border bg-cl-canvas px-2.5 py-1.5 text-cl-ink focus:border-cl-accent focus:outline-none"
+              className="rounded-lg border border-cl-border bg-cl-canvas px-2.5 py-1.5 text-cl-ink focus:border-cl-accent focus:outline-none focus:ring-2 focus:ring-cl-accent/20"
             >
               <option value="any">Any Time</option>
               <option value="week">This Week</option>
@@ -300,6 +324,7 @@ function OutlierFinderInner() {
             </select>
 
             <select
+              aria-label="Sort results by"
               value={sortBy}
               onChange={(e) => {
                 const next = e.target.value as SearchSortBy;
@@ -307,7 +332,7 @@ function OutlierFinderInner() {
                 if (query.trim())
                   runSearch(undefined, undefined, undefined, undefined, next);
               }}
-              className="rounded-lg border border-cl-border bg-cl-canvas px-2.5 py-1.5 text-cl-ink focus:border-cl-accent focus:outline-none"
+              className="rounded-lg border border-cl-border bg-cl-canvas px-2.5 py-1.5 text-cl-ink focus:border-cl-accent focus:outline-none focus:ring-2 focus:ring-cl-accent/20"
             >
               <option value="outlier">Sort: Outlier Score</option>
               <option value="vph">Sort: Views / Hour</option>
@@ -316,6 +341,7 @@ function OutlierFinderInner() {
             </select>
 
             <select
+              aria-label="YouTube region"
               value={regionIdx}
               onChange={(e) => {
                 const next = Number(e.target.value);
@@ -330,7 +356,7 @@ function OutlierFinderInner() {
                     next,
                   );
               }}
-              className="rounded-lg border border-cl-border bg-cl-canvas px-2.5 py-1.5 text-cl-ink focus:border-cl-accent focus:outline-none"
+              className="rounded-lg border border-cl-border bg-cl-canvas px-2.5 py-1.5 text-cl-ink focus:border-cl-accent focus:outline-none focus:ring-2 focus:ring-cl-accent/20"
             >
               {REGION_OPTIONS.map((r, i) => (
                 <option key={r.label} value={i}>
@@ -343,24 +369,35 @@ function OutlierFinderInner() {
       )}
 
       {error && (
-        <div className="rounded-2xl border border-cl-danger/40 bg-cl-danger-soft p-4 text-sm text-cl-danger">
+        <div
+          role="alert"
+          className="rounded-2xl border border-cl-danger/40 bg-cl-danger-soft p-4 text-sm text-cl-danger"
+        >
           {error}
         </div>
       )}
 
-      {/* Search Loading Skeleton */}
+      {/* Structured Search Loading Skeleton */}
       {loading && (
-        <div className="space-y-4">
-          <div className="flex items-center gap-2 text-xs text-cl-accent-ink">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Discovering candidate videos and hydrating channel trimmed-median baselines...
+        <div className="space-y-4" aria-live="polite">
+          <div className="flex items-center gap-2 font-mono text-xs text-cl-ink-secondary">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-cl-accent" aria-hidden="true" />
+            Hydrating channel baselines and computing trimmed medians…
           </div>
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 6 }).map((_, idx) => (
               <div
                 key={idx}
-                className="h-80 animate-pulse rounded-2xl border border-cl-border bg-cl-surface"
-              />
+                className="overflow-hidden rounded-2xl border border-cl-border bg-cl-surface"
+              >
+                <div className="aspect-video w-full animate-pulse bg-cl-surface-subtle" />
+                <div className="space-y-3 p-4">
+                  <div className="h-4 w-5/6 animate-pulse rounded bg-cl-surface-subtle" />
+                  <div className="h-3 w-1/2 animate-pulse rounded bg-cl-surface-subtle" />
+                  <div className="h-14 w-full animate-pulse rounded-xl bg-cl-surface-subtle" />
+                  <div className="h-9 w-full animate-pulse rounded-xl bg-cl-surface-subtle" />
+                </div>
+              </div>
             ))}
           </div>
         </div>
@@ -371,15 +408,15 @@ function OutlierFinderInner() {
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-lg font-semibold text-cl-ink">
-                Outlier Results for &ldquo;{result.query}&rdquo;
+              <h2 className="text-base font-semibold text-cl-ink">
+                Outliers for “{result.query}”
               </h2>
-              <p className="font-mono text-xs tabular-nums text-cl-ink-secondary">
-                Found {result.videos.length} matching outliers from{' '}
-                {result.telemetry.rawCandidates} candidates across{' '}
-                {result.telemetry.channelsHydrated} hydrated channels (
-                {result.telemetry.cachedChannels} cached) in{' '}
-                {(result.telemetry.durationMs / 1000).toFixed(1)}s.
+              <p className="mt-0.5 font-mono text-xs tabular-nums text-cl-ink-secondary">
+                <AnimatedNumber value={result.videos.length} /> matched from{' '}
+                {result.telemetry.rawCandidates} candidates ·{' '}
+                {result.telemetry.channelsHydrated} channels (
+                {result.telemetry.cachedChannels} cached) ·{' '}
+                {(result.telemetry.durationMs / 1000).toFixed(1)}s
               </p>
             </div>
             {result.videos.length === 0 && minScore > 0 && (
@@ -413,8 +450,8 @@ function OutlierFinderInner() {
             </div>
           ) : (
             <div className="rounded-2xl border border-cl-border bg-cl-surface p-8 text-center text-sm text-cl-ink-secondary">
-              No videos exceeded {minScore}x in this filter window. Try lowering Min Multiplier to{' '}
-              <span className="font-semibold text-cl-ink">All (0x+)</span> or broadening the timeframe.
+              No videos exceeded {minScore}x in this filter window. Lower Min Multiplier to{' '}
+              <span className="font-semibold text-cl-ink">All (0x+)</span> or broaden the timeframe.
             </div>
           )}
         </section>
@@ -425,7 +462,7 @@ function OutlierFinderInner() {
         <section className="space-y-4 pt-2">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-cl-accent" />
+              <Users className="h-4 w-4 text-cl-accent" aria-hidden="true" />
               <h2 className="text-base font-semibold text-cl-ink">
                 Latest Outliers From Your Watchlist
               </h2>
@@ -463,7 +500,7 @@ export default function HomePage() {
     <Suspense
       fallback={
         <div className="flex items-center gap-2 py-12 text-sm text-cl-ink-secondary">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading Outlier Finder...
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading Outlier Finder…
         </div>
       }
     >

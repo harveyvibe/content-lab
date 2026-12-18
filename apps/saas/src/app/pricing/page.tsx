@@ -16,7 +16,7 @@ import {
   getToolCreditCost,
   type CheckoutPackId,
 } from '@content-lab/cloud/client';
-import { toast } from '@content-lab/ui';
+import { AnimatedNumber, toast } from '@content-lab/ui';
 import { startPolarCheckout, type AuthMeSnapshot } from '@/lib/saas-bus';
 
 const CREDIT_PACK_IDS: CheckoutPackId[] = ['pack_5', 'pack_20', 'pack_50'];
@@ -73,27 +73,24 @@ export default function PricingPage() {
     <div className="space-y-12 pb-12">
       {/* Header */}
       <section className="mx-auto max-w-2xl text-center">
-        <h1 className="text-3xl font-extrabold tracking-tight text-cl-ink sm:text-4xl">
-          Simple pricing built for creators
+        <h1 className="font-display text-3xl font-extrabold tracking-[-0.03em] text-cl-ink sm:text-4xl">
+          Pay $5 when you publish, or go unlimited for $15
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-cl-ink-secondary">
-          Start free with 1 full YPP Safety Audit and 3 research credits. Add non-expiring Creator Credits whenever you publish, or unlock everything with Creator Pro.
+          Start free with 1 full 9-signal YPP Safety Audit and 3 research runs. Top up non-expiring Creator Credits whenever you need, or run unlimited research with included AI on Creator Pro.
         </p>
       </section>
 
       {/* Main Tiers: Free Starter + Creator Pro */}
       <section className="grid gap-6 md:grid-cols-2">
-        <div
-          className="flex flex-col justify-between rounded-3xl border border-cl-border bg-cl-surface p-7"
-          style={{ boxShadow: 'var(--cl-card-shadow)' }}
-        >
+        <div className="flex flex-col justify-between rounded-2xl border border-cl-border bg-cl-surface p-7">
           <div>
             <div className="text-sm font-bold text-cl-ink">Free Starter</div>
-            <div className="mt-2 text-4xl font-extrabold tabular-nums text-cl-ink">
+            <div className="mt-2 font-mono text-4xl font-extrabold tabular-nums text-cl-ink">
               $0
             </div>
             <p className="mt-2 text-xs leading-relaxed text-cl-ink-secondary">
-              Try Content Lab on your own channel with zero commitment and no credit card.
+              Test Content Lab on your own channel with zero commitment and no credit card.
             </p>
             <ul className="mt-5 space-y-2.5 text-xs text-cl-ink">
               <li className="flex items-center gap-2">
@@ -112,27 +109,24 @@ export default function PricingPage() {
           </div>
           <Link
             href={authenticated ? '/discover' : '/login?mode=signup'}
-            className="mt-7 inline-flex h-11 items-center justify-center rounded-xl border border-cl-border-strong bg-cl-surface-subtle text-sm font-semibold text-cl-ink transition-colors hover:bg-cl-surface"
+            className="mt-7 inline-flex h-11 items-center justify-center rounded-xl border border-cl-border-strong bg-cl-surface-subtle text-sm font-semibold text-cl-ink transition-[transform,background-color] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.97] hover:bg-cl-surface"
           >
-            {authenticated ? 'Open Workspace' : 'Start Free'}
+            {authenticated ? 'Open Workspace' : 'Claim Free Starter'}
           </Link>
         </div>
 
-        <div
-          className="flex flex-col justify-between rounded-3xl border-2 border-cl-accent bg-cl-surface p-7"
-          style={{ boxShadow: 'var(--cl-card-shadow-hover)' }}
-        >
+        <div className="flex flex-col justify-between rounded-2xl border-2 border-cl-accent bg-cl-surface p-7">
           <div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-bold text-cl-ink">Creator Pro</span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-cl-accent-soft px-2.5 py-0.5 text-[11px] font-bold text-cl-accent-ink">
+              <span className="inline-flex items-center gap-1 rounded-md bg-cl-accent-soft px-2.5 py-0.5 text-[11px] font-bold text-cl-accent-ink">
                 <Sparkles className="h-3 w-3" aria-hidden="true" />
                 Most Popular
               </span>
             </div>
-            <div className="mt-2 flex items-baseline gap-1 text-4xl font-extrabold tabular-nums text-cl-ink">
-              ${proPack.priceUsd}
-              <span className="text-sm font-medium text-cl-ink-muted">/ month</span>
+            <div className="mt-2 flex items-baseline gap-1 font-mono text-4xl font-extrabold tabular-nums text-cl-ink">
+              <AnimatedNumber value={proPack.priceUsd} prefix="$" />
+              <span className="font-sans text-sm font-medium text-cl-ink-muted">/ month</span>
             </div>
             <p className="mt-2 text-xs leading-relaxed text-cl-ink-secondary">
               {proPack.tagline}
@@ -160,7 +154,7 @@ export default function PricingPage() {
             type="button"
             disabled={busyPack !== null}
             onClick={() => handleSelectPack('pro_monthly')}
-            className="mt-7 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-cl-accent text-sm font-semibold text-white shadow-xs transition-colors hover:bg-cl-accent-hover disabled:opacity-60"
+            className="mt-7 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-cl-accent text-sm font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.97] hover:bg-cl-accent-hover disabled:opacity-60"
           >
             {busyPack === 'pro_monthly' ? (
               <>
@@ -201,8 +195,7 @@ export default function PricingPage() {
             return (
               <div
                 key={pack.id}
-                className="flex flex-col justify-between rounded-3xl border border-cl-border bg-cl-surface p-6"
-                style={{ boxShadow: 'var(--cl-card-shadow)' }}
+                className="flex flex-col justify-between rounded-2xl border border-cl-border bg-cl-surface p-6"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
@@ -251,10 +244,7 @@ export default function PricingPage() {
       </section>
 
       {/* Per-Action Reference */}
-      <section
-        className="rounded-3xl border border-cl-border bg-cl-surface p-6"
-        style={{ boxShadow: 'var(--cl-card-shadow)' }}
-      >
+      <section className="rounded-2xl border border-cl-border bg-cl-surface p-6">
         <h2 className="text-base font-bold text-cl-ink">
           Credit Usage Per Action
         </h2>

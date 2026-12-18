@@ -65,9 +65,9 @@ export function OutlierTierBadge({
       style={style}
       title={`${meta.label} (${meta.thresholdLabel})`}
     >
-      {showIcon && <Flame className="h-3.5 w-3.5 shrink-0" />}
+      {showIcon && <Flame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
       {score !== undefined ? formatMultiplier(score) : meta.thresholdLabel}
-      {showLabel ? <span className="font-semibold">Â· {meta.label}</span> : null}
+      {showLabel ? <span className="font-semibold">· {meta.label}</span> : null}
     </span>
   );
 }

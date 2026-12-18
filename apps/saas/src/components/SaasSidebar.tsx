@@ -12,6 +12,7 @@ import {
   LogIn,
   LogOut,
   Menu,
+  Search,
   ShieldCheck,
   Sparkles,
   Tv,
@@ -21,6 +22,8 @@ import {
 import { formatCredits } from '@content-lab/cloud/client';
 import { signOut } from '@content-lab/cloud/auth-client';
 import {
+  BrandMark,
+  CommandPalette,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -28,6 +31,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   toast,
+  type CommandPaletteItem,
 } from '@content-lab/ui';
 import { dispatchQuotaRefresh, type AuthMeSnapshot } from '@/lib/saas-bus';
 
@@ -76,6 +80,29 @@ export function SaasSidebar() {
   const router = useRouter();
   const [authMe, setAuthMe] = useState<AuthMeSnapshot | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  const paletteItems: CommandPaletteItem[] = NAV_ITEMS.map((item) => ({
+    id: item.href,
+    label: item.label,
+    group: 'Workspace',
+    icon: item.icon,
+    onSelect: () => router.push(item.href),
+  }));
+
+  function handlePaletteSearch(rawQuery: string) {
+    const trimmed = rawQuery.trim();
+    if (!trimmed) return;
+    const isChannel =
+      trimmed.startsWith('@') ||
+      trimmed.includes('youtube.com/') ||
+      /^UC[A-Za-z0-9_-]{22}$/.test(trimmed);
+    if (isChannel) {
+      router.push(`/ypp-shield?q=${encodeURIComponent(trimmed)}`);
+    } else {
+      router.push(`/discover?q=${encodeURIComponent(trimmed)}`);
+    }
+  }
 
   const loadAuth = useCallback(() => {
     fetch('/api/auth/me', { cache: 'no-store' })
@@ -117,14 +144,12 @@ export function SaasSidebar() {
   const sidebarBody = (
     <div className="flex h-full flex-col bg-cl-surface">
       {/* Brand Header */}
-      <div className="flex h-16 items-center justify-between border-b border-cl-border px-5">
+      <div className="flex h-16 items-center justify-between border-b border-cl-border px-4">
         <Link
           href="/discover"
           className="flex items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cl-accent/40"
         >
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-cl-accent text-white shadow-xs">
-            <Flame className="h-4 w-4" aria-hidden="true" />
-          </span>
+          <BrandMark size={30} />
           <span className="text-[15px] font-bold tracking-tight text-cl-ink" translate="no">
             Content Lab
           </span>
@@ -140,7 +165,23 @@ export function SaasSidebar() {
       </div>
 
       {/* Primary Creator Navigation */}
-      <nav aria-label="Workspace navigation" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+      <nav aria-label="Workspace navigation" className="flex-1 space-y-1 overflow-y-auto px-3 py-3.5">
+        <button
+          type="button"
+          onClick={() => {
+            setMobileOpen(false);
+            setPaletteOpen(true);
+          }}
+          className="mb-3 flex w-full items-center justify-between gap-2 rounded-xl border border-cl-border bg-cl-canvas px-2.5 py-2 text-xs text-cl-ink-muted transition-[border-color,color] duration-150 hover:border-cl-border-strong hover:text-cl-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cl-accent/40"
+        >
+          <span className="inline-flex items-center gap-2 truncate">
+            <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Quick jump…</span>
+          </span>
+          <kbd className="shrink-0 rounded border border-cl-border bg-cl-surface px-1.5 py-0.5 font-mono text-[10px] text-cl-ink-secondary">
+            ⌘K
+          </kbd>
+        </button>
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = item.match(pathname);
@@ -284,12 +325,22 @@ export function SaasSidebar() {
 
   return (
     <>
+      <CommandPalette
+        items={paletteItems}
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        onSearchSubmit={handlePaletteSearch}
+        emptyActionLabel={(q) =>
+          q.startsWith('@') || q.includes('youtube.com/')
+            ? `Run YPP Safety Check on “${q}”`
+            : `Discover outliers for “${q}”`
+        }
+      />
+
       {/* Mobile Header Bar */}
       <div className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-cl-border bg-cl-surface px-4 lg:hidden">
         <Link href="/discover" className="flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-cl-accent text-white">
-            <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-          </span>
+          <BrandMark size={26} />
           <span className="text-sm font-bold text-cl-ink" translate="no">
             Content Lab
           </span>
