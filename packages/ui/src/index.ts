@@ -1,5 +1,15 @@
 ﻿export { cn } from './lib/cn';
 
+export { BrandMark, type BrandMarkProps } from './components/BrandMark';
+export {
+  AnimatedNumber,
+  type AnimatedNumberProps,
+} from './components/AnimatedNumber';
+export {
+  CommandPalette,
+  type CommandPaletteItem,
+  type CommandPaletteProps,
+} from './components/CommandPalette';
 export { Button, buttonVariants, type ButtonProps } from './components/Button';
 export { Badge, badgeVariants, type BadgeProps } from './components/Badge';
 export {

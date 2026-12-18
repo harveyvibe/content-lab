@@ -19,6 +19,82 @@
   --color-cl-warning-soft: var(--cl-warning-soft);
   --color-cl-danger: var(--cl-danger);
   --color-cl-danger-soft: var(--cl-danger-soft);
+  --font-display: var(--font-cl-display), var(--font-cl-sans), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-cl-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-cl-mono), ui-monospace, monospace;
+}
+
+:root {
+  --cl-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --cl-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --cl-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes cl-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes cl-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes cl-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes cl-pop-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes cl-modal-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.cl-overlay[data-state='open'] {
+  animation: cl-fade-in 160ms var(--cl-ease-out);
+}
+.cl-overlay[data-state='closed'] {
+  animation: cl-fade-out 120ms var(--cl-ease-out);
+}
+
+.cl-popover[data-state='open'] {
+  animation: cl-pop-in 150ms var(--cl-ease-out);
+}
+.cl-popover[data-state='closed'] {
+  animation: cl-pop-out 110ms var(--cl-ease-out);
+}
+
+.cl-modal[data-state='open'] {
+  animation: cl-modal-in 180ms var(--cl-ease-out);
 }

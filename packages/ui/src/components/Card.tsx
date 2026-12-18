@@ -11,7 +11,7 @@ export const Card = React.forwardRef<
       'rounded-2xl border border-cl-border bg-cl-surface text-cl-ink',
       className,
     )}
-    style={{ boxShadow: 'var(--cl-card-shadow)', ...style }}
+    style={style}
     {...props}
   />
 ));

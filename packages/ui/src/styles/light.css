@@ -1,35 +1,35 @@
 :root {
   color-scheme: light;
 
-  /* Surfaces */
-  --cl-canvas: #F8FAFC;
+  /* Surfaces — Warm Archival Paper */
+  --cl-canvas: #FAF9F6;
   --cl-surface: #FFFFFF;
-  --cl-surface-subtle: #F1F5F9;
+  --cl-surface-subtle: #F3F1EC;
 
   /* Borders & Elevation */
-  --cl-border: #E2E8F0;
-  --cl-border-strong: #CBD5E1;
-  --cl-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.04);
-  --cl-card-shadow-hover: 0 4px 12px rgba(15, 23, 42, 0.08), 0 12px 24px rgba(15, 23, 42, 0.06);
+  --cl-border: #E5E1D8;
+  --cl-border-strong: #CEC8BC;
+  --cl-card-shadow: 0 1px 2px rgba(18, 18, 16, 0.04);
+  --cl-card-shadow-hover: 0 8px 24px -6px rgba(18, 18, 16, 0.09), 0 2px 6px -2px rgba(18, 18, 16, 0.04);
 
   /* Ink */
-  --cl-ink: #0F172A;
-  --cl-ink-secondary: #475569;
-  --cl-ink-muted: #64748B;
+  --cl-ink: #121210;
+  --cl-ink-secondary: #4E4C46;
+  --cl-ink-muted: #6E6A61;
 
-  /* Brand & Semantic Accents */
-  --cl-accent: #4F46E5;
-  --cl-accent-hover: #4338CA;
-  --cl-accent-soft: #EEF2FF;
-  --cl-accent-ink: #3730A3;
+  /* Brand & Semantic Accents — Signal Vermilion */
+  --cl-accent: #C93316;
+  --cl-accent-hover: #A82810;
+  --cl-accent-soft: #FDF0EC;
+  --cl-accent-ink: #9E250E;
 
-  --cl-warm: #EA580C;
-  --cl-warm-soft: #FFF7ED;
+  --cl-warm: #C2570A;
+  --cl-warm-soft: #FFF4E8;
 
-  --cl-success: #059669;
+  --cl-success: #047857;
   --cl-success-soft: #ECFDF5;
-  --cl-warning: #B45309;
-  --cl-warning-soft: #FFFBEB;
+  --cl-warning: #A16207;
+  --cl-warning-soft: #FEFCE8;
   --cl-danger: #BE123C;
   --cl-danger-soft: #FFF1F2;
 
@@ -37,23 +37,23 @@
   --cl-tier-mega-bg: #FFF1F2;
   --cl-tier-mega-fg: #BE123C;
   --cl-tier-mega-border: #FECDD3;
-  --cl-tier-strong-bg: #FFFBEB;
-  --cl-tier-strong-fg: #92400E;
-  --cl-tier-strong-border: #FDE68A;
+  --cl-tier-strong-bg: #FFF4E8;
+  --cl-tier-strong-fg: #9A3412;
+  --cl-tier-strong-border: #FED7AA;
   --cl-tier-above-bg: #ECFDF5;
   --cl-tier-above-fg: #047857;
   --cl-tier-above-border: #A7F3D0;
-  --cl-tier-normal-bg: #F1F5F9;
-  --cl-tier-normal-fg: #475569;
-  --cl-tier-normal-border: #E2E8F0;
-  --cl-tier-low-bg: #F8FAFC;
-  --cl-tier-low-fg: #64748B;
-  --cl-tier-low-border: #E2E8F0;
+  --cl-tier-normal-bg: #F3F1EC;
+  --cl-tier-normal-fg: #4E4C46;
+  --cl-tier-normal-border: #E5E1D8;
+  --cl-tier-low-bg: #FAF9F6;
+  --cl-tier-low-fg: #6E6A61;
+  --cl-tier-low-border: #E5E1D8;
 
   /* Charts */
-  --cl-chart-grid: #E2E8F0;
-  --cl-chart-axis: #64748B;
-  --cl-chart-median: #4F46E5;
-  --cl-chart-bar: #4F46E5;
-  --cl-chart-cursor: rgba(79, 70, 229, 0.08);
+  --cl-chart-grid: #E5E1D8;
+  --cl-chart-axis: #6E6A61;
+  --cl-chart-median: #C93316;
+  --cl-chart-bar: #C93316;
+  --cl-chart-cursor: rgba(201, 51, 22, 0.08);
 }

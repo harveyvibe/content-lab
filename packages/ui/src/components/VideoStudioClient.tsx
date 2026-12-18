@@ -336,7 +336,7 @@ export function VideoStudioClient({
                   <span>{channel?.title || video.channelTitle || 'Channel'}</span>
                 </Link>
                 <span className="tabular-nums">
-                  {formatCompactNumber(channel?.subscriberCount)} subs Â·{' '}
+                  {formatCompactNumber(channel?.subscriberCount)} subs ·{' '}
                   {formatRelativeAge(video.publishedAt, video.publishedText)}
                 </span>
               </div>
@@ -360,7 +360,7 @@ export function VideoStudioClient({
                 <div className="rounded-xl border border-cl-border bg-cl-surface-subtle p-3">
                   <div className="text-cl-ink-secondary">Log Z-Score</div>
                   <div className="mt-1 font-bold text-cl-accent">
-                    {outlier.logZScore}Ïƒ ({outlier.confidence} conf.)
+                    {outlier.logZScore}σ ({outlier.confidence} conf.)
                   </div>
                 </div>
                 <div className="rounded-xl border border-cl-border bg-cl-surface-subtle p-3">
@@ -368,7 +368,7 @@ export function VideoStudioClient({
                   <div className="mt-1 font-bold text-cl-ink">
                     {outlier.engagementRate !== null
                       ? `${outlier.engagementRate}%`
-                      : 'â€”'}
+                      : '—'}
                   </div>
                 </div>
               </div>
@@ -385,7 +385,7 @@ export function VideoStudioClient({
                 Packaging SEO Audit
               </div>
               <span className="rounded-xl bg-cl-accent-soft px-3 py-1 text-xs font-bold tabular-nums text-cl-accent-ink ring-1 ring-cl-accent/30">
-                {seoAudit.score}/100 Â· Grade {seoAudit.grade}
+                {seoAudit.score}/100 · Grade {seoAudit.grade}
               </span>
             </div>
 
@@ -645,7 +645,7 @@ export function VideoStudioClient({
                         <div className="mt-1 text-base font-bold text-cl-success">
                           {heatmap.hookIntensity !== null
                             ? `${Math.round(heatmap.hookIntensity * 100)}%`
-                            : 'â€”'}
+                            : '—'}
                         </div>
                       </div>
                       <div className="rounded-xl border border-cl-border bg-cl-surface-subtle p-3">
@@ -714,7 +714,7 @@ export function VideoStudioClient({
                         >
                           <div className="flex items-center justify-between">
                             <span className="font-mono font-bold text-cl-accent">
-                              #{pk.rank} Â· {pk.timestampLabel}
+                              #{pk.rank} · {pk.timestampLabel}
                             </span>
                             <span className="rounded bg-cl-warning-soft px-2 py-0.5 text-[10px] font-bold tabular-nums text-cl-warning">
                               {Math.round(pk.intensity * 100)}% replay intensity
@@ -898,7 +898,7 @@ export function VideoStudioClient({
                           {seg.category}
                         </span>
                         <span className="font-mono tabular-nums text-cl-ink-secondary">
-                          {formatDuration(seg.startSec)} â€“{' '}
+                          {formatDuration(seg.startSec)} –{' '}
                           {formatDuration(seg.endSec)} ({seg.durationSec}s)
                         </span>
                       </div>
