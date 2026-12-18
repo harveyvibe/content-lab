@@ -147,10 +147,7 @@ function DiscoverInner() {
   return (
     <div className="space-y-6">
       {/* Search Header */}
-      <section
-        className="rounded-3xl border border-cl-border bg-cl-surface p-6 sm:p-7"
-        style={{ boxShadow: 'var(--cl-card-shadow)' }}
-      >
+      <section className="rounded-2xl border border-cl-border bg-cl-surface p-6 sm:p-7">
         <div className="max-w-3xl">
           <h1 className="text-2xl font-bold tracking-tight text-cl-ink sm:text-3xl">
             Discover Breakout Outliers

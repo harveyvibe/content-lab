@@ -6,14 +6,13 @@ import { Suspense, useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  Flame,
   Loader2,
   LogIn,
   ShieldCheck,
   UserPlus,
 } from 'lucide-react';
 import { signIn, signUp } from '@content-lab/cloud/auth-client';
-import { toast } from '@content-lab/ui';
+import { BrandMark, toast } from '@content-lab/ui';
 import { dispatchQuotaRefresh, type AuthMeSnapshot } from '@/lib/saas-bus';
 
 function sanitizeNextPath(raw: string | null): string {
@@ -133,22 +132,17 @@ function LoginPageInner() {
 
   return (
     <div className="mx-auto max-w-md py-4 sm:py-8">
-      <div
-        className="rounded-3xl border border-cl-border bg-cl-surface p-6 sm:p-8"
-        style={{ boxShadow: 'var(--cl-card-shadow-hover)' }}
-      >
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-cl-accent text-white">
-            <Flame className="h-4 w-4" aria-hidden="true" />
-          </span>
+      <div className="rounded-2xl border border-cl-border bg-cl-surface p-6 sm:p-8">
+        <div className="flex items-center gap-3">
+          <BrandMark size={36} />
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-cl-ink">
+            <h1 className="font-display text-xl font-bold tracking-tight text-cl-ink">
               {mode === 'signin'
                 ? 'Welcome back'
-                : 'Start creating for free'}
+                : 'Claim your free starter pack'}
             </h1>
             <p className="text-xs text-cl-ink-secondary">
-              1 free YPP Safety Audit + 3 free research credits
+              1 free 9-signal YPP Safety Audit + 3 free research runs
             </p>
           </div>
         </div>

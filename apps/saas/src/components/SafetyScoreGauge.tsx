@@ -68,7 +68,7 @@ export function SafetyScoreGauge({
             cy="50"
             r={radius}
             fill="none"
-            stroke="#E2E8F0"
+            stroke="var(--cl-border)"
             strokeWidth="8"
           />
           <circle
