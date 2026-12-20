@@ -39,18 +39,174 @@ export function isGoogleAuthEnabled(): boolean {
   );
 }
 
-function resolveAuthBaseUrl(): string | undefined {
-  const configured =
-    process.env.BETTER_AUTH_URL?.trim() ||
-    process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (configured) {
-    return configured;
+function isLocalHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return (
+    lower === 'localhost' ||
+    lower === '127.0.0.1' ||
+    lower === '::1' ||
+    lower === '[::1]' ||
+    lower.endsWith('.localhost')
+  );
+}
+
+function normalizeOrigin(
+  raw?: string | null,
+  forceHttpsForPublic = false,
+): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  const candidate =
+    trimmed.startsWith('http://') || trimmed.startsWith('https://')
+      ? trimmed
+      : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (
+      forceHttpsForPublic &&
+      parsed.protocol === 'http:' &&
+      !isLocalHostname(parsed.hostname)
+    ) {
+      parsed.protocol = 'https:';
+    }
+    return parsed.origin;
+  } catch {
+    return null;
   }
-  const vercelUrl = process.env.VERCEL_URL?.trim();
-  if (vercelUrl) {
-    return vercelUrl.startsWith('http') ? vercelUrl : `https://${vercelUrl}`;
+}
+
+function expandOriginVariants(origin: string): string[] {
+  const out = new Set<string>();
+  try {
+    const parsed = new URL(origin);
+    out.add(parsed.origin);
+
+    if (!isLocalHostname(parsed.hostname)) {
+      const httpsOrigin = `https://${parsed.host}`;
+      out.add(httpsOrigin);
+
+      if (!parsed.hostname.endsWith('.vercel.app')) {
+        if (parsed.hostname.startsWith('www.')) {
+          const apexHost = parsed.host.replace(/^www\./i, '');
+          out.add(`https://${apexHost}`);
+        } else if (parsed.hostname.includes('.')) {
+          out.add(`https://www.${parsed.host}`);
+        }
+      }
+    }
+  } catch {
+    out.add(origin);
   }
+  return Array.from(out);
+}
+
+export function resolveAuthBaseUrl(): string | undefined {
+  const forceHttpsForPublic = process.env.VERCEL === '1';
+
+  const candidates = [
+    process.env.BETTER_AUTH_URL,
+    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL,
+  ];
+
+  for (const candidate of candidates) {
+    const normalized = normalizeOrigin(candidate, forceHttpsForPublic);
+    if (normalized) {
+      return normalized;
+    }
+  }
+
   return undefined;
+}
+
+export function resolveTrustedOrigins(baseURL?: string): string[] {
+  const strict = isStrictCloudEnv();
+  const trusted = new Set<string>();
+
+  const addCandidate = (raw?: string | null) => {
+    const trimmed = raw?.trim();
+    if (!trimmed) return;
+    if (trimmed.includes('*')) {
+      trusted.add(trimmed);
+      return;
+    }
+    const normalized = normalizeOrigin(trimmed, false);
+    if (!normalized) return;
+    for (const variant of expandOriginVariants(normalized)) {
+      trusted.add(variant);
+    }
+  };
+
+  addCandidate(baseURL);
+  addCandidate(process.env.BETTER_AUTH_URL);
+  addCandidate(process.env.NEXT_PUBLIC_APP_URL);
+  addCandidate(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  addCandidate(process.env.VERCEL_BRANCH_URL);
+  addCandidate(process.env.VERCEL_URL);
+
+  const extraOrigins = process.env.BETTER_AUTH_TRUSTED_ORIGINS?.trim();
+  if (extraOrigins) {
+    for (const entry of extraOrigins.split(',')) {
+      addCandidate(entry);
+    }
+  }
+
+  if (!strict) {
+    trusted.add('http://localhost:*');
+    trusted.add('http://127.0.0.1:*');
+    trusted.add('http://*.localhost');
+    trusted.add('http://*.localhost:*');
+  }
+
+  return Array.from(trusted);
+}
+
+export function resolveRequestTrustedOrigins(
+  request?: Request | null,
+  baseURL?: string,
+): string[] {
+  const trusted = new Set<string>(resolveTrustedOrigins(baseURL));
+  if (!request) {
+    return Array.from(trusted);
+  }
+
+  const forwardedProto = request.headers
+    .get('x-forwarded-proto')
+    ?.split(',')[0]
+    ?.trim()
+    .toLowerCase();
+
+  let requestProto = 'http';
+  try {
+    requestProto = new URL(request.url).protocol.replace(/:$/, '');
+  } catch {
+    // keep default
+  }
+
+  const proto =
+    forwardedProto === 'https' || forwardedProto === 'http'
+      ? forwardedProto
+      : requestProto === 'https'
+        ? 'https'
+        : 'http';
+
+  const hostCandidates = [
+    ...(request.headers.get('x-forwarded-host')?.split(',') ?? []),
+    request.headers.get('host') ?? '',
+  ];
+
+  for (const rawHost of hostCandidates) {
+    const host = rawHost.trim().toLowerCase();
+    if (!host || /[\s/\\]/.test(host)) continue;
+    const normalized = normalizeOrigin(`${proto}://${host}`, false);
+    if (!normalized) continue;
+    for (const variant of expandOriginVariants(normalized)) {
+      trusted.add(variant);
+    }
+  }
+
+  return Array.from(trusted);
 }
 
 function createAuthInstance(db: CloudDb) {
@@ -73,23 +229,11 @@ function createAuthInstance(db: CloudDb) {
   const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() || '';
   const googleEnabled = Boolean(googleClientId && googleClientSecret);
 
-  const trustedOrigins = Array.from(
-    new Set(
-      [
-        baseURL,
-        process.env.NEXT_PUBLIC_APP_URL?.trim(),
-        process.env.BETTER_AUTH_URL?.trim(),
-        process.env.VERCEL_URL?.trim()
-          ? `https://${process.env.VERCEL_URL.trim()}`
-          : undefined,
-      ].filter((v): v is string => Boolean(v)),
-    ),
-  );
-
   return betterAuth({
     secret,
     ...(baseURL ? { baseURL } : {}),
-    ...(trustedOrigins.length > 0 ? { trustedOrigins } : {}),
+    trustedOrigins: (request) =>
+      resolveRequestTrustedOrigins(request, baseURL),
     database: drizzleAdapter(db, {
       provider: 'sqlite',
       schema: authSchema,
@@ -140,10 +284,11 @@ export function getAuth(): AuthInstance {
     process.env.AUTH_SECRET?.trim() ||
     '';
   const baseURL = resolveAuthBaseUrl() ?? '';
+  const trustedOriginsKey = resolveTrustedOrigins(baseURL || undefined).join(',');
   const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim() || '';
   const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() || '';
   const db = getCloudDb();
-  const cacheKey = `${strict}|${envSecret}|${baseURL}|${googleClientId}|${googleClientSecret}`;
+  const cacheKey = `${strict}|${envSecret}|${baseURL}|${trustedOriginsKey}|${googleClientId}|${googleClientSecret}`;
 
   if (cachedAuth && cachedAuthKey === cacheKey && cachedAuthDb === db) {
     return cachedAuth;

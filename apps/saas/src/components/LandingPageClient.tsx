@@ -19,7 +19,9 @@ import {
   Terminal,
   XCircle,
 } from 'lucide-react';
+import { type CheckoutPackId } from '@content-lab/cloud/client';
 import { AnimatedNumber, BrandMark } from '@content-lab/ui';
+import { CheckoutConfirmModal } from './CheckoutConfirmModal';
 import { PublicTopbar } from './PublicTopbar';
 
 const QUICK_EXAMPLES = [
@@ -178,6 +180,7 @@ export function LandingPageClient({
   const [packagingIdx, setPackagingIdx] = useState(0);
   const [paygIdx, setPaygIdx] = useState(0);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [selectedPack, setSelectedPack] = useState<CheckoutPackId | null>(null);
 
   const activeOutlier = OUTLIER_SPECIMENS[outlierIdx] ?? OUTLIER_SPECIMENS[0];
   const activePackaging =
@@ -1200,12 +1203,13 @@ export function LandingPageClient({
                   </div>
                 </div>
 
-                <Link
-                  href="/pricing"
+                <button
+                  type="button"
+                  onClick={() => setSelectedPack(activePayg.id)}
                   className="mt-7 inline-flex h-11 items-center justify-center rounded-xl border border-cl-border-strong bg-cl-surface-subtle px-4 text-xs font-semibold text-cl-ink transition-[transform,background-color] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.97] hover:bg-cl-surface"
                 >
                   Buy {activePayg.credits.toLocaleString('en-US')} Credits
-                </Link>
+                </button>
               </div>
 
               {/* Tier 3: Creator Pro (Primary Anchor) */}
@@ -1262,13 +1266,14 @@ export function LandingPageClient({
                   </ul>
                 </div>
 
-                <Link
-                  href="/login?mode=signup&next=%2Fbilling"
+                <button
+                  type="button"
+                  onClick={() => setSelectedPack('pro_monthly')}
                   className="mt-7 inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-cl-accent px-4 text-xs font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.97] hover:bg-cl-accent-hover"
                 >
                   Start Creator Pro
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </Link>
+                </button>
               </div>
             </div>
           </div>
@@ -1366,6 +1371,14 @@ export function LandingPageClient({
           </div>
         </div>
       </footer>
+      <CheckoutConfirmModal
+        packId={selectedPack}
+        onOpenChange={(open) => {
+          if (!open) setSelectedPack(null);
+        }}
+        onSelectPack={setSelectedPack}
+        initialAuthenticated={initialAuthenticated}
+      />
     </div>
   );
 }

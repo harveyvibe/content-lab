@@ -23,10 +23,14 @@ import {
 } from '@content-lab/cloud/client';
 import { toast } from '@content-lab/ui';
 import {
+  CheckoutConfirmModal,
+  isCheckoutPackId,
+} from '@/components/CheckoutConfirmModal';
+import {
   dispatchQuotaRefresh,
   notifyUpgradeFromResponse,
   openPolarPortal,
-  startPolarCheckout,
+  type AuthMeSnapshot,
 } from '@/lib/saas-bus';
 
 interface BillingPayload {
@@ -105,21 +109,33 @@ function formatDateTime(iso: string): string {
 function BillingInner() {
   const searchParams = useSearchParams();
   const checkoutStatus = searchParams.get('checkout');
+  const initialPackParam = searchParams.get('pack');
 
   const [data, setData] = useState<BillingPayload | null>(null);
+  const [authMe, setAuthMe] = useState<AuthMeSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [busyPack, setBusyPack] = useState<CheckoutPackId | null>(null);
+  const [selectedPack, setSelectedPack] = useState<CheckoutPackId | null>(() =>
+    isCheckoutPackId(initialPackParam) ? initialPackParam : null,
+  );
   const [portalBusy, setPortalBusy] = useState(false);
 
   const loadBilling = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/console', { cache: 'no-store' });
-      const json = await res.json();
-      if (!res.ok) {
-        notifyUpgradeFromResponse(res.status, json);
+      const [meRes, consoleRes] = await Promise.all([
+        fetch('/api/auth/me', { cache: 'no-store' }),
+        fetch('/api/console', { cache: 'no-store' }),
+      ]);
+      const meJson = (await meRes.json().catch(() => null)) as AuthMeSnapshot | null;
+      if (meJson) {
+        setAuthMe(meJson);
+      }
+
+      const json = await consoleRes.json();
+      if (!consoleRes.ok) {
+        notifyUpgradeFromResponse(consoleRes.status, json);
         throw new Error(json.error || 'Sign in to view your credits and plan.');
       }
       setData(json as BillingPayload);
@@ -137,24 +153,17 @@ function BillingInner() {
   }, [loadBilling]);
 
   useEffect(() => {
+    if (isCheckoutPackId(initialPackParam)) {
+      setSelectedPack(initialPackParam);
+    }
+  }, [initialPackParam]);
+
+  useEffect(() => {
     if (checkoutStatus === 'success') {
       toast.success('Checkout complete! Your credits or Pro plan will reflect shortly.');
       dispatchQuotaRefresh();
     }
   }, [checkoutStatus]);
-
-  async function handleCheckout(packId: CheckoutPackId) {
-    setBusyPack(packId);
-    try {
-      const url = await startPolarCheckout(packId);
-      window.location.assign(url);
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'Could not start checkout.',
-      );
-      setBusyPack(null);
-    }
-  }
 
   async function handlePortal() {
     setPortalBusy(true);
@@ -280,19 +289,25 @@ function BillingInner() {
           {PACK_ORDER.map((packId) => {
             const pack = CREDIT_PACKS[packId];
             const isProPack = pack.interval === 'monthly';
-            const isBusy = busyPack === packId;
+            const isSelected = selectedPack === pack.id;
 
             return (
-              <div
+              <button
                 key={pack.id}
-                className={`flex flex-col justify-between rounded-3xl border p-5 ${
+                type="button"
+                onClick={() => setSelectedPack(pack.id)}
+                className={`group flex flex-col items-stretch justify-between rounded-3xl border p-5 text-left transition-[transform,border-color,background-color] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cl-accent/40 ${
                   isProPack
-                    ? 'border-2 border-cl-accent bg-cl-surface'
-                    : 'border-cl-border bg-cl-surface'
+                    ? isSelected
+                      ? 'border-2 border-cl-accent bg-cl-surface ring-2 ring-cl-accent/25'
+                      : 'border-2 border-cl-accent bg-cl-surface'
+                    : isSelected
+                      ? 'border-cl-accent bg-cl-surface ring-2 ring-cl-accent/25'
+                      : 'border-cl-border bg-cl-surface hover:border-cl-border-strong'
                 }`}
                 style={{ boxShadow: 'var(--cl-card-shadow)' }}
               >
-                <div>
+                <div className="w-full">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-bold text-cl-ink">
                       {pack.name}
@@ -309,10 +324,10 @@ function BillingInner() {
                     ) : null}
                   </div>
 
-                  <div className="mt-3 flex items-baseline gap-1 text-3xl font-extrabold tabular-nums text-cl-ink">
+                  <div className="mt-3 flex items-baseline gap-1 font-mono text-3xl font-extrabold tabular-nums text-cl-ink">
                     ${pack.priceUsd}
                     {isProPack && (
-                      <span className="text-xs font-medium text-cl-ink-muted">
+                      <span className="font-sans text-xs font-medium text-cl-ink-muted">
                         / month
                       </span>
                     )}
@@ -329,22 +344,14 @@ function BillingInner() {
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={busyPack !== null}
-                  onClick={() => handleCheckout(pack.id)}
-                  className={`mt-6 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-colors disabled:opacity-60 ${
+                <span
+                  className={`mt-6 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-[background-color] duration-150 ease-[var(--cl-ease-out)] ${
                     isProPack
-                      ? 'bg-cl-accent text-white hover:bg-cl-accent-hover'
-                      : 'border border-cl-border-strong bg-cl-surface-subtle text-cl-ink hover:bg-cl-surface'
+                      ? 'bg-cl-accent text-white group-hover:bg-cl-accent-hover'
+                      : 'border border-cl-border-strong bg-cl-surface-subtle text-cl-ink group-hover:bg-cl-surface'
                   }`}
                 >
-                  {isBusy ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                      Redirecting…
-                    </>
-                  ) : isProPack ? (
+                  {isProPack ? (
                     <>
                       <Zap className="h-3.5 w-3.5" aria-hidden="true" />
                       Upgrade to Creator Pro
@@ -355,8 +362,8 @@ function BillingInner() {
                       Buy {pack.credits?.toLocaleString('en-US')} Credits
                     </>
                   )}
-                </button>
-              </div>
+                </span>
+              </button>
             );
           })}
         </div>
@@ -463,6 +470,28 @@ function BillingInner() {
           )}
         </section>
       )}
+      <CheckoutConfirmModal
+        packId={selectedPack}
+        onOpenChange={(open) => {
+          if (!open) setSelectedPack(null);
+        }}
+        onSelectPack={setSelectedPack}
+        authMe={
+          authMe
+            ? {
+                ...authMe,
+                workspace: workspace ?? authMe.workspace,
+              }
+            : workspace
+              ? {
+                  authenticated: true,
+                  googleEnabled: false,
+                  user: null,
+                  workspace,
+                }
+              : null
+        }
+      />
     </div>
   );
 }

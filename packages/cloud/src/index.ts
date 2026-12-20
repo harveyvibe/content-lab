@@ -125,6 +125,9 @@ export {
   getAuth,
   getServerSessionFromHeaders,
   isGoogleAuthEnabled,
+  resolveAuthBaseUrl,
+  resolveRequestTrustedOrigins,
+  resolveTrustedOrigins,
   type ServerAuthSession,
 } from './auth/auth.js';
 
