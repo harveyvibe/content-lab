@@ -1,12 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   CreditCard,
-  Loader2,
   ShieldCheck,
   Sparkles,
   Zap,
@@ -16,8 +14,9 @@ import {
   getToolCreditCost,
   type CheckoutPackId,
 } from '@content-lab/cloud/client';
-import { AnimatedNumber, toast } from '@content-lab/ui';
-import { startPolarCheckout, type AuthMeSnapshot } from '@/lib/saas-bus';
+import { AnimatedNumber } from '@content-lab/ui';
+import { CheckoutConfirmModal } from '@/components/CheckoutConfirmModal';
+import { type AuthMeSnapshot } from '@/lib/saas-bus';
 
 const CREDIT_PACK_IDS: CheckoutPackId[] = ['pack_5', 'pack_20', 'pack_50'];
 
@@ -31,9 +30,8 @@ const ACTION_COSTS = [
 ];
 
 export default function PricingPage() {
-  const router = useRouter();
-  const [authenticated, setAuthenticated] = useState(false);
-  const [busyPack, setBusyPack] = useState<CheckoutPackId | null>(null);
+  const [authMe, setAuthMe] = useState<AuthMeSnapshot | null>(null);
+  const [selectedPack, setSelectedPack] = useState<CheckoutPackId | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -41,7 +39,7 @@ export default function PricingPage() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data: AuthMeSnapshot | null) => {
         if (active && data) {
-          setAuthenticated(Boolean(data.authenticated));
+          setAuthMe(data);
         }
       })
       .catch(() => {});
@@ -50,23 +48,7 @@ export default function PricingPage() {
     };
   }, []);
 
-  async function handleSelectPack(packId: CheckoutPackId) {
-    if (!authenticated) {
-      router.push('/login?mode=signup&next=%2Fbilling');
-      return;
-    }
-    setBusyPack(packId);
-    try {
-      const url = await startPolarCheckout(packId);
-      window.location.assign(url);
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'Unable to start checkout.',
-      );
-      setBusyPack(null);
-    }
-  }
-
+  const authenticated = Boolean(authMe?.authenticated);
   const proPack = CREDIT_PACKS.pro_monthly;
 
   return (
@@ -115,8 +97,16 @@ export default function PricingPage() {
           </Link>
         </div>
 
-        <div className="flex flex-col justify-between rounded-2xl border-2 border-cl-accent bg-cl-surface p-7">
-          <div>
+        <button
+          type="button"
+          onClick={() => setSelectedPack('pro_monthly')}
+          className={`group flex flex-col items-stretch justify-between rounded-2xl border-2 bg-cl-surface p-7 text-left transition-[transform,border-color,box-shadow] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cl-accent/40 ${
+            selectedPack === 'pro_monthly'
+              ? 'border-cl-accent ring-2 ring-cl-accent/25'
+              : 'border-cl-accent hover:bg-cl-surface'
+          }`}
+        >
+          <div className="w-full">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-bold text-cl-ink">Creator Pro</span>
               <span className="inline-flex items-center gap-1 rounded-md bg-cl-accent-soft px-2.5 py-0.5 text-[11px] font-bold text-cl-accent-ink">
@@ -150,25 +140,11 @@ export default function PricingPage() {
               </li>
             </ul>
           </div>
-          <button
-            type="button"
-            disabled={busyPack !== null}
-            onClick={() => handleSelectPack('pro_monthly')}
-            className="mt-7 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-cl-accent text-sm font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.97] hover:bg-cl-accent-hover disabled:opacity-60"
-          >
-            {busyPack === 'pro_monthly' ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Redirecting…
-              </>
-            ) : (
-              <>
-                <Zap className="h-4 w-4" aria-hidden="true" />
-                Upgrade to Creator Pro
-              </>
-            )}
-          </button>
-        </div>
+          <span className="mt-7 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-cl-accent text-sm font-semibold text-white transition-[background-color] duration-150 ease-[var(--cl-ease-out)] group-hover:bg-cl-accent-hover">
+            <Zap className="h-4 w-4" aria-hidden="true" />
+            Upgrade to Creator Pro
+          </span>
+        </button>
       </section>
 
       {/* Non-Expiring Credit Packs */}
@@ -191,13 +167,19 @@ export default function PricingPage() {
         <div className="grid gap-4 md:grid-cols-3">
           {CREDIT_PACK_IDS.map((packId) => {
             const pack = CREDIT_PACKS[packId];
-            const isBusy = busyPack === packId;
+            const isSelected = selectedPack === pack.id;
             return (
-              <div
+              <button
                 key={pack.id}
-                className="flex flex-col justify-between rounded-2xl border border-cl-border bg-cl-surface p-6"
+                type="button"
+                onClick={() => setSelectedPack(pack.id)}
+                className={`group flex flex-col items-stretch justify-between rounded-2xl border bg-cl-surface p-6 text-left transition-[transform,border-color,background-color] duration-150 ease-[var(--cl-ease-out)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cl-accent/40 ${
+                  isSelected
+                    ? 'border-cl-accent ring-2 ring-cl-accent/25'
+                    : 'border-cl-border hover:border-cl-border-strong'
+                }`}
               >
-                <div>
+                <div className="w-full">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-bold text-cl-ink">
                       {pack.name}
@@ -208,7 +190,7 @@ export default function PricingPage() {
                       </span>
                     )}
                   </div>
-                  <div className="mt-3 text-3xl font-extrabold tabular-nums text-cl-ink">
+                  <div className="mt-3 font-mono text-3xl font-extrabold tabular-nums text-cl-ink">
                     ${pack.priceUsd}
                   </div>
                   <div className="mt-1 text-xs font-semibold text-cl-accent">
@@ -219,25 +201,11 @@ export default function PricingPage() {
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={busyPack !== null}
-                  onClick={() => handleSelectPack(pack.id)}
-                  className="mt-6 inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-cl-border-strong bg-cl-surface-subtle text-xs font-semibold text-cl-ink transition-colors hover:bg-cl-surface disabled:opacity-60"
-                >
-                  {isBusy ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                      Redirecting…
-                    </>
-                  ) : (
-                    <>
-                      <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
-                      Buy {pack.credits?.toLocaleString('en-US')} Credits
-                    </>
-                  )}
-                </button>
-              </div>
+                <span className="mt-6 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-cl-border-strong bg-cl-surface-subtle text-xs font-semibold text-cl-ink transition-[background-color] duration-150 ease-[var(--cl-ease-out)] group-hover:bg-cl-surface">
+                  <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+                  Buy {pack.credits?.toLocaleString('en-US')} Credits
+                </span>
+              </button>
             );
           })}
         </div>
@@ -274,6 +242,15 @@ export default function PricingPage() {
           </Link>
         </div>
       </footer>
+
+      <CheckoutConfirmModal
+        packId={selectedPack}
+        onOpenChange={(open) => {
+          if (!open) setSelectedPack(null);
+        }}
+        onSelectPack={setSelectedPack}
+        authMe={authMe}
+      />
     </div>
   );
 }

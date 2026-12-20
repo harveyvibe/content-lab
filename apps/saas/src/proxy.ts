@@ -46,18 +46,26 @@ export function proxy(request: NextRequest): NextResponse {
     MUTATING_METHODS.has(request.method.toUpperCase()) &&
     !isCsrfExemptPath(pathname)
   ) {
-    const expectedHost = (
-      request.headers.get('host') ||
-      request.nextUrl.host ||
-      ''
-    )
-      .trim()
-      .toLowerCase();
+    const allowedHosts = new Set<string>();
+    const forwardedHost = request.headers.get('x-forwarded-host');
+    if (forwardedHost) {
+      for (const candidate of forwardedHost.split(',')) {
+        const cleaned = candidate.trim().toLowerCase();
+        if (cleaned) allowedHosts.add(cleaned);
+      }
+    }
+    for (const candidate of [
+      request.headers.get('host'),
+      request.nextUrl.host,
+    ]) {
+      const cleaned = candidate?.trim().toLowerCase();
+      if (cleaned) allowedHosts.add(cleaned);
+    }
 
     const originHeader = request.headers.get('origin');
     if (originHeader !== null) {
       const originHost = parseUrlHost(originHeader);
-      if (!originHost || !expectedHost || originHost !== expectedHost) {
+      if (!originHost || allowedHosts.size === 0 || !allowedHosts.has(originHost)) {
         return NextResponse.json(
           { error: 'Invalid request origin' },
           { status: 403 },
@@ -65,7 +73,7 @@ export function proxy(request: NextRequest): NextResponse {
       }
     } else if (hasSessionCookie(request)) {
       const refererHost = parseUrlHost(request.headers.get('referer'));
-      if (!refererHost || !expectedHost || refererHost !== expectedHost) {
+      if (!refererHost || allowedHosts.size === 0 || !allowedHosts.has(refererHost)) {
         return NextResponse.json(
           { error: 'Invalid request origin' },
           { status: 403 },
