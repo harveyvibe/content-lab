@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  getAuth,
+  isGoogleAuthEnabled,
   resolveAuthBaseUrl,
   resolveRequestTrustedOrigins,
   resolveTrustedOrigins,
@@ -15,6 +17,8 @@ const ENV_KEYS = [
   'VERCEL_PROJECT_PRODUCTION_URL',
   'CONTENT_LAB_CLOUD_MODE',
   'NODE_ENV',
+  'GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_SECRET',
 ] as const;
 
 const savedEnv: Record<string, string | undefined> = {};
@@ -119,5 +123,41 @@ describe('auth origin resolution', () => {
     expect(trusted).toContain('http://usecontentlab.me');
     expect(trusted).toContain('https://usecontentlab.me');
     expect(trusted).toContain('https://www.usecontentlab.me');
+  });
+});
+
+describe('Google OAuth configuration', () => {
+  it('enables Google auth only when both client ID and secret are configured', () => {
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+    expect(isGoogleAuthEnabled()).toBe(false);
+
+    process.env.GOOGLE_CLIENT_ID = 'test-google-client-id.apps.googleusercontent.com';
+    process.env.GOOGLE_CLIENT_SECRET = '';
+    expect(isGoogleAuthEnabled()).toBe(false);
+
+    process.env.GOOGLE_CLIENT_SECRET = 'test-google-client-secret';
+    expect(isGoogleAuthEnabled()).toBe(true);
+  });
+
+  it('registers Google social provider with select_account and trusted account linking', () => {
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+    const authWithoutGoogle = getAuth();
+    expect(authWithoutGoogle.options.socialProviders?.google).toBeUndefined();
+    expect(authWithoutGoogle.options.account?.accountLinking?.enabled).toBe(true);
+    expect(
+      authWithoutGoogle.options.account?.accountLinking?.trustedProviders,
+    ).toContain('google');
+
+    process.env.GOOGLE_CLIENT_ID = 'test-google-client-id.apps.googleusercontent.com';
+    process.env.GOOGLE_CLIENT_SECRET = 'test-google-client-secret';
+    const authWithGoogle = getAuth();
+    expect(authWithGoogle).not.toBe(authWithoutGoogle);
+    expect(authWithGoogle.options.socialProviders?.google).toMatchObject({
+      clientId: 'test-google-client-id.apps.googleusercontent.com',
+      clientSecret: 'test-google-client-secret',
+      prompt: 'select_account',
+    });
   });
 });

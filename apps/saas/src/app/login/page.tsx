@@ -24,10 +24,31 @@ function sanitizeNextPath(raw: string | null): string {
   return trimmed;
 }
 
+function formatOAuthError(code: string | null): string | null {
+  if (!code) return null;
+  const normalized = code.trim().toLowerCase();
+  if (!normalized) return null;
+  switch (normalized) {
+    case 'access_denied':
+      return 'Google sign-in was cancelled. You can try again or use email below.';
+    case 'account_not_linked':
+      return 'An account with this email already exists. Please sign in with your email and password.';
+    case 'state_mismatch':
+    case 'invalid_code':
+    case 'unable_to_get_user_info':
+      return 'Your Google sign-in session expired or could not be verified. Please try again.';
+    case 'unable_to_create_user':
+      return 'We could not finish creating your account with Google. Please try again.';
+    default:
+      return 'Google sign-in failed. Please try again or sign in with email.';
+  }
+}
+
 function LoginPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = sanitizeNextPath(searchParams.get('next'));
+  const oauthError = formatOAuthError(searchParams.get('error'));
 
   const [mode, setMode] = useState<'signin' | 'signup'>(
     searchParams.get('mode') === 'signup' ? 'signup' : 'signin',
@@ -37,8 +58,14 @@ function LoginPageInner() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(oauthError);
   const [authInfo, setAuthInfo] = useState<AuthMeSnapshot | null>(null);
+
+  useEffect(() => {
+    if (oauthError) {
+      setError(oauthError);
+    }
+  }, [oauthError]);
 
   useEffect(() => {
     let active = true;
@@ -111,12 +138,21 @@ function LoginPageInner() {
   }
 
   async function handleGoogleSignIn() {
+    if (authInfo && !authInfo.googleEnabled) {
+      setError('Google sign-in is not configured on this server yet.');
+      return;
+    }
     setError(null);
     setGoogleBusy(true);
     try {
+      const errorCallbackURL =
+        nextPath === '/discover'
+          ? '/login'
+          : `/login?next=${encodeURIComponent(nextPath)}`;
       const res = await signIn.social({
         provider: 'google',
         callbackURL: nextPath,
+        errorCallbackURL,
       });
       if (res?.error) {
         setError(res.error.message || 'Google sign-in is unavailable right now.');
@@ -129,6 +165,8 @@ function LoginPageInner() {
       setGoogleBusy(false);
     }
   }
+
+  const showGoogleButton = authInfo === null || authInfo.googleEnabled;
 
   return (
     <div className="mx-auto max-w-md py-4 sm:py-8">
@@ -175,44 +213,48 @@ function LoginPageInner() {
         )}
 
         {/* Prominent 1-Click Google Auth on Top */}
-        <div className="mt-6">
-          <button
-            type="button"
-            disabled={busy || googleBusy}
-            onClick={handleGoogleSignIn}
-            className="flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-cl-border-strong bg-cl-surface px-4 text-sm font-semibold text-cl-ink shadow-xs transition-colors hover:bg-cl-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cl-accent/40 disabled:opacity-50"
-          >
-            {googleBusy ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="#4285F4"
-                  d="M23.52 12.27c0-.85-.08-1.67-.22-2.45H12v4.64h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.81z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 24c3.24 0 5.95-1.07 7.94-2.92l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.1z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1c.95-2.84 3.6-4.95 6.72-4.95z"
-                />
-              </svg>
-            )}
-            Continue with Google
-          </button>
+        {showGoogleButton ? (
+          <div className="mt-6">
+            <button
+              type="button"
+              disabled={busy || googleBusy}
+              onClick={handleGoogleSignIn}
+              className="flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-cl-border-strong bg-cl-surface px-4 text-sm font-semibold text-cl-ink shadow-xs transition-colors hover:bg-cl-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cl-accent/40 disabled:opacity-50"
+            >
+              {googleBusy ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M23.52 12.27c0-.85-.08-1.67-.22-2.45H12v4.64h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.81z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.24 0 5.95-1.07 7.94-2.92l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.1z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1c.95-2.84 3.6-4.95 6.72-4.95z"
+                  />
+                </svg>
+              )}
+              Continue with Google
+            </button>
 
-          <div className="my-5 flex items-center gap-3 text-xs text-cl-ink-muted">
-            <div className="h-px flex-1 bg-cl-border" />
-            <span>or use email</span>
-            <div className="h-px flex-1 bg-cl-border" />
+            <div className="my-5 flex items-center gap-3 text-xs text-cl-ink-muted">
+              <div className="h-px flex-1 bg-cl-border" />
+              <span>or use email</span>
+              <div className="h-px flex-1 bg-cl-border" />
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="mt-6" />
+        )}
 
         {/* Mode Tabs */}
         <div

@@ -12,6 +12,7 @@ export interface ServerAuthSession {
     id: string;
     email: string;
     name: string;
+    image: string | null;
   };
   workspace: GatewayWorkspaceRecord;
 }
@@ -241,12 +242,19 @@ function createAuthInstance(db: CloudDb) {
     emailAndPassword: {
       enabled: true,
     },
+    account: {
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ['google'],
+      },
+    },
     ...(googleEnabled
       ? {
           socialProviders: {
             google: {
               clientId: googleClientId,
               clientSecret: googleClientSecret,
+              prompt: 'select_account',
             },
           },
         }
@@ -325,6 +333,7 @@ export async function getServerSessionFromHeaders(
       id: session.user.id,
       email: session.user.email,
       name: session.user.name ?? '',
+      image: session.user.image ?? null,
     },
     workspace,
   };

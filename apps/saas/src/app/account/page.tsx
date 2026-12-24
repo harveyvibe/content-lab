@@ -333,9 +333,18 @@ export default function AccountPage() {
           >
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3.5">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-cl-accent-soft text-lg font-bold text-cl-accent-ink">
-                  {(user?.name || user?.email || 'C').slice(0, 1).toUpperCase()}
-                </div>
+                {user?.image ? (
+                  <img
+                    src={user.image}
+                    alt={user.name || user.email}
+                    referrerPolicy="no-referrer"
+                    className="h-12 w-12 shrink-0 rounded-2xl object-cover"
+                  />
+                ) : (
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-cl-accent-soft text-lg font-bold text-cl-accent-ink">
+                    {(user?.name || user?.email || 'C').slice(0, 1).toUpperCase()}
+                  </div>
+                )}
                 <div>
                   <div className="text-base font-bold text-cl-ink">
                     {user?.name || workspace.name}

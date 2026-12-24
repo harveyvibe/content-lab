@@ -15,6 +15,7 @@ export interface AuthMeSnapshot {
     id: string;
     email: string;
     name: string;
+    image?: string | null;
   } | null;
   workspace:
     | (GatewayWorkspaceRecord & {

@@ -255,9 +255,18 @@ export function SaasSidebar() {
                   className="flex w-full items-center justify-between gap-2 rounded-xl border border-cl-border bg-cl-surface px-3 py-2 text-left transition-colors hover:bg-cl-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cl-accent/40"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cl-accent-soft text-xs font-bold text-cl-accent-ink">
-                      {(user.name || user.email || 'C').slice(0, 1).toUpperCase()}
-                    </div>
+                    {user.image ? (
+                      <img
+                        src={user.image}
+                        alt={user.name || user.email}
+                        referrerPolicy="no-referrer"
+                        className="h-7 w-7 shrink-0 rounded-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cl-accent-soft text-xs font-bold text-cl-accent-ink">
+                        {(user.name || user.email || 'C').slice(0, 1).toUpperCase()}
+                      </div>
+                    )}
                     <div className="min-w-0">
                       <div className="truncate text-xs font-semibold text-cl-ink">
                         {user.name || 'Creator'}
