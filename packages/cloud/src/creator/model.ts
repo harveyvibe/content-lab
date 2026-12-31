@@ -104,6 +104,7 @@ export type Brief = {
   created: string;
   channel: string | null;
   through?: string;
+  reconnectRequired?: boolean;
   videos: Diagnosis[];
   ideas: Idea[];
   pairs: Pair[];
@@ -208,14 +209,14 @@ export function buildIdeas(
     const draft = drafts[i]!;
     if (related)
       draft.hook =
-        'Read the viewer?s question aloud, then show a result before the setup: ?' +
+        'Read the viewer’s question aloud, then show a result before the setup: “' +
         related.text +
-        '?';
+        '”';
     if (own)
       draft.angle +=
-        ' Revisit the method from ?' +
+        ' Revisit the method from “' +
         own.title +
-        '? and show what changes this time.';
+        '” and show what changes this time.';
     return {
       reference,
       own,

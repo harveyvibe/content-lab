@@ -16,7 +16,7 @@ import type {
   Idea,
 } from '@content-lab/cloud';
 import { toast } from '@content-lab/ui';
-import Proof, { blankRecord, experiment } from './Proof';
+import Proof, { blankRecord, experiment, isDirty } from './Proof';
 import './desk.css';
 
 type Desk = Awaited<ReturnType<typeof readDesk>> & {
@@ -228,6 +228,13 @@ export default function CreatorDesk() {
       const payload = await res.json();
       if (!res.ok)
         throw Error(payload.error || 'Could not update this workspace.');
+      if ('action' in data && data.action === 'save' && draft) {
+        const saved = (payload as Desk).records.find(
+          (item) => item.record.id === draft.record.id,
+        );
+        if (saved)
+          change((current) => (current === draft ? saved : current));
+      }
       set(payload);
       pick(0);
       toast.success('Creator Desk updated.');
@@ -245,13 +252,7 @@ export default function CreatorDesk() {
   const report = desk.reports[index];
   function edit(next: SavedRecord) {
     if (
-      draft &&
-      (!draft.revision ||
-        !desk!.records.some(
-          (item) =>
-            item.record.id === draft.record.id &&
-            JSON.stringify(item.record) === JSON.stringify(draft.record),
-        )) &&
+      isDirty(draft, desk!.records) &&
       !confirm('Replace the current editor draft? Save any changes first.')
     )
       return;
@@ -313,7 +314,7 @@ export default function CreatorDesk() {
           </p>
         </div>
         <div className="tools">
-          {desk.channel?.status === 'connected' ? (
+          {desk.channel && (
             <button
               disabled={busy}
               onClick={() => {
@@ -327,13 +328,19 @@ export default function CreatorDesk() {
             >
               Disconnect
             </button>
-          ) : desk.configured ? (
-            <a className="button" href="/api/youtube/connect?returnTo=/creator">
-              {desk.channel ? 'Reconnect' : 'Connect'} YouTube <ArrowUpRight />
-            </a>
-          ) : (
-            <small>YouTube OAuth is not configured</small>
           )}
+          {desk.channel?.status !== 'connected' &&
+            (desk.configured ? (
+              <a
+                className="button"
+                href="/api/youtube/connect?returnTo=/creator"
+              >
+                {desk.channel ? 'Reconnect' : 'Connect'} YouTube{' '}
+                <ArrowUpRight />
+              </a>
+            ) : (
+              <small>YouTube OAuth is not configured</small>
+            ))}
           <button
             className="action"
             disabled={busy}
@@ -433,14 +440,14 @@ export default function CreatorDesk() {
           if (!current) return null;
           return (
             <details key={record.id} open>
-              <summary>Follow up ? {record.title}</summary>
+              <summary>Follow up · {record.title}</summary>
               {record.experiments.slice(-3).map((x, i) => (
                 <p key={i}>
-                  {x.date} ? {x.hypothesis} ? {x.verdict} {x.lesson}
+                  {x.date} · {x.hypothesis} · {x.verdict} {x.lesson}
                 </p>
               ))}
               <p>
-                Latest window through {report?.through} ? {fmt(current.current)}
+                Latest window through {report?.through} · {fmt(current.current)}
                 % combined CTR and {fmt(current.after.avp)}% average viewed.
                 Periods may overlap. Check the actual experiment verdict in
                 Studio.

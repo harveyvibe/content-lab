@@ -110,12 +110,12 @@ function History({ id }: { id: string }) {
       {error ? (
         <p>Close and reopen to retry.</p>
       ) : !rows ? (
-        <p>Loading?</p>
+        <p>Loading…</p>
       ) : (
         rows.map((v) => (
           <div className="tools" key={v.revision}>
             <span>
-              Revision {v.revision} ? {new Date(v.updated).toLocaleString()}
+              Revision {v.revision} · {new Date(v.updated).toLocaleString()}
             </span>
             <button type="button" onClick={() => exportNotes([v.record])}>
               Download
@@ -126,6 +126,15 @@ function History({ id }: { id: string }) {
     </details>
   );
 }
+export function isDirty(draft: SavedRecord | null, records: SavedRecord[]) {
+  if (!draft) return false;
+  const saved = records.find((item) => item.record.id === draft.record.id);
+  if (!saved || draft.revision !== saved.revision) return true;
+  return (Object.keys(saved.record) as (keyof RecordData)[]).some(
+    (key) =>
+      JSON.stringify(saved.record[key]) !== JSON.stringify(draft.record[key]),
+  );
+}
 export default function Proof({
   records,
   draft,
@@ -134,16 +143,14 @@ export default function Proof({
   submit,
   busy,
 }: Props) {
-  const [dirty, setDirty] = useState(false);
+  const dirty = isDirty(draft, records);
   const r = draft?.record;
   function select(next: SavedRecord) {
     if (dirty && !confirm('Discard unsaved edits?')) return;
-    setDirty(false);
     change(next);
   }
   function update(patch: Partial<RecordData>) {
     if (draft) {
-      setDirty(true);
       change({ ...draft, record: { ...draft.record, ...patch } });
     }
   }
@@ -230,10 +237,7 @@ export default function Proof({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              if (await submit({ action: 'save', ...draft })) {
-                change({ ...draft, revision: draft.revision + 1 });
-                setDirty(false);
-              }
+              await submit({ action: 'save', ...draft });
             }}
           >
             {draft.revision > 1 && (
@@ -461,7 +465,6 @@ export default function Proof({
                         }))
                       ) {
                         change(null);
-                        setDirty(false);
                       }
                     }}
                   >

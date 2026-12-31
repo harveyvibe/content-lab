@@ -161,6 +161,9 @@ it('grounds drafts in references, real questions and channel examples', () => {
     [{ text: 'What survives in a coastal garden?', id: 'src' }],
   );
   expect(ideas).toHaveLength(3);
+  expect(ideas[0]?.hook).toContain('viewer’s question');
+  expect(ideas[0]?.hook).toContain('“What survives in a coastal garden?”');
+  expect(ideas[0]?.angle).toContain('“Coastal garden trial”');
   expect(ideas[0]?.questionVideoId).toBe('src');
   expect(ideas[0]?.own?.id).toBe('mine');
   expect(buildIdeas([], [], [])).toEqual([]);
@@ -217,6 +220,21 @@ describe('workspace records and opt-in reporting', () => {
     expect(await deleteRecord('one', item.id, 1)).toBe(false);
     expect(await deleteRecord('one', item.id, 2)).toBe(true);
     expect(await recordHistory('one', item.id)).toEqual([]);
+  });
+  it('keeps a comparison through four failed syncs', async () => {
+    await refreshDesk('retry', false, async () => ({
+      ...report,
+      channel: 'mine',
+      through: '2026-12-31',
+    }));
+    for (let i = 0; i < 4; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      await refreshDesk('retry', false, async () => ({
+        ...report,
+        channel: 'mine',
+      }));
+    }
+    expect((await readDesk('retry')).reports.some((r) => r.through)).toBe(true);
   });
   it('runs without a channel and respects scheduling and concurrent claims', async () => {
     expect(await runCreatorWeek('new', true)).toBe(false);

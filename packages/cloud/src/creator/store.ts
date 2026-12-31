@@ -114,14 +114,18 @@ export async function refreshDesk(
           sql: `UPDATE creator_schedule SET due=?,lease=NULL,lease_until=0 WHERE workspace_id=? AND lease=?`,
           args: [
             (scheduled ? Math.floor(now / day) * day : now) +
-              (report.channel && !report.through ? 1 : 7) * day,
+              (report.channel && !report.through && !report.reconnectRequired
+                ? 1
+                : 7) *
+                day,
             ws,
             lease,
           ],
         },
         {
-          sql: `DELETE FROM creator_reports WHERE workspace_id=? AND created NOT IN (SELECT created FROM creator_reports WHERE workspace_id=? ORDER BY created DESC LIMIT 4)`,
-          args: [ws, ws],
+          sql: `DELETE FROM creator_reports WHERE workspace_id=? AND created NOT IN (SELECT created FROM creator_reports WHERE workspace_id=?
+              ORDER BY (created=? ) DESC, (json_extract(body,'$.through') IS NOT NULL) DESC, created DESC LIMIT 4)`,
+          args: [ws, ws, now],
         },
       ],
       'write',

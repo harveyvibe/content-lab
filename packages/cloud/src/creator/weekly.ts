@@ -7,6 +7,7 @@ import {
   type EnrichedVideo,
 } from '@content-lab/core';
 import {
+  YouTubeReconnectRequiredError,
   getValidYouTubeAccessToken,
   getYouTubeConnection,
 } from '../youtube/oauth.js';
@@ -52,7 +53,9 @@ export async function runCreatorWeek(ws: string, scheduled = false) {
         brief.videos = reach.videos;
         brief.through = reach.through;
         if (reach.notice) brief.notices.push(reach.notice);
-      } catch {
+      } catch (error) {
+        brief.reconnectRequired =
+          error instanceof YouTubeReconnectRequiredError;
         brief.notices.push(
           'Reach sync failed. Check the Reporting and Analytics APIs, reconnect YouTube or use manual comparison.',
         );
