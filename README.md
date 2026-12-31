@@ -30,6 +30,10 @@ Content Lab uses a clean **Open-Core monorepo** with strict compile-time separat
 
 ---
 
+## Creator Desk (hosted SaaS)
+
+Open `/creator` after signing in. Try a manual comparison, save production evidence or run a research brief from Saved & Watchlist. [Setup, data sources and limits](docs/creator-desk.md).
+
 ## Why Content Lab?
 
 | Capability | Paid Tools (vidIQ / 1of10 / YTOutlier) | Content Lab (`apps/oss`) |

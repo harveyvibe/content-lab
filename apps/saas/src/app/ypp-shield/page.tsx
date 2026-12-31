@@ -510,7 +510,7 @@ function YppShieldInner() {
             YPP Safety Check
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-cl-ink-secondary">
-            Audit your channel across 9 monetization safety signals, flight-check draft thumbnails and scripts before upload, and monitor multi-channel portfolios for rising repetition risk.
+            Audit your channel across 9 monetization safety signals, flight-check draft thumbnails and scripts before upload, and monitor multi-channel portfolios for rising repetition risk. <a className="text-cl-accent underline" href="/creator?tab=proof">Review production evidence</a>
           </p>
 
           <div className="mt-5 inline-flex flex-wrap gap-1 rounded-xl border border-cl-border bg-cl-surface-subtle p-1 text-xs font-semibold">

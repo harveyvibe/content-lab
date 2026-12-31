@@ -42,6 +42,7 @@ const NAV_ITEMS = [
     icon: Flame,
     match: (p: string) => p === '/discover' || p.startsWith('/video/'),
   },
+  { href: '/creator', label: 'Creator Desk', icon: Sparkles, match: (p: string) => p.startsWith('/creator') },
   {
     href: '/channel',
     label: 'Channel Explorer',

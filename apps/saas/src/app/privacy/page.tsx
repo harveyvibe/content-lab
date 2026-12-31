@@ -73,6 +73,12 @@ export default function PrivacyPage() {
           </section>
 
           <section>
+            <h2 className="text-base font-bold text-cl-ink">Creator Desk</h2>
+            <p className="mt-1.5 text-xs leading-relaxed">
+              With your permission, we store encrypted YouTube credentials and use read-only channel and analytics access to compare reach, retention and public uploads. Running a report may create a daily YouTube Reporting job. Scheduled retrieval is optional. Disconnect in Creator Desk to stop retrieval and remove credentials and reports. We keep up to four reports for up to 28 days, cleaned up on the daily schedule. Private production notes and source references stay until you delete them. They are excluded from shared audits. You can also revoke access in <a className="underline" href="https://myaccount.google.com/permissions">Google permissions</a>.
+            </p>
+          </section>
+          <section>
             <h2 className="text-base font-bold text-cl-ink">
               5. Subprocessors &amp; Your Controls
             </h2>
