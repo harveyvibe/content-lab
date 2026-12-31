@@ -1,3 +1,4 @@
+import { creatorStatements } from '../creator/schema.js';
 import { type Client } from '@libsql/client';
 import { drizzle, type LibSQLDatabase } from 'drizzle-orm/libsql';
 import {
@@ -133,6 +134,29 @@ export const CLOUD_INIT_STATEMENTS: string[] = [
     created_at INTEGER NOT NULL DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)),
     updated_at INTEGER NOT NULL DEFAULT (cast(unixepoch('subsecond') * 1000 as integer))
   );`,
+  `CREATE TABLE IF NOT EXISTS youtube_connections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    channel_title TEXT NOT NULL,
+    channel_handle TEXT,
+    channel_avatar_url TEXT,
+    subscriber_count INTEGER,
+    encrypted_access_token TEXT NOT NULL,
+    access_iv TEXT NOT NULL,
+    access_auth_tag TEXT NOT NULL,
+    encrypted_refresh_token TEXT,
+    refresh_iv TEXT,
+    refresh_auth_tag TEXT,
+    token_expires_at TEXT,
+    scopes_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'connected',
+    last_synced_at TEXT,
+    connected_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_youtube_connections_workspace ON youtube_connections(workspace_id);',
+  ...creatorStatements,
   `CREATE TABLE IF NOT EXISTS verification (
     id TEXT PRIMARY KEY,
     identifier TEXT NOT NULL,

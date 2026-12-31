@@ -129,3 +129,31 @@ export const rateLimitBuckets = sqliteTable('rate_limit_buckets', {
   count: integer('count').notNull(),
   resetAtMs: integer('reset_at_ms').notNull(),
 });
+
+export const youtubeConnections = sqliteTable(
+  'youtube_connections',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    workspaceId: text('workspace_id').notNull(),
+    channelId: text('channel_id').notNull(),
+    channelTitle: text('channel_title').notNull(),
+    channelHandle: text('channel_handle'),
+    channelAvatarUrl: text('channel_avatar_url'),
+    subscriberCount: integer('subscriber_count'),
+    encryptedAccessToken: text('encrypted_access_token').notNull(),
+    accessIv: text('access_iv').notNull(),
+    accessAuthTag: text('access_auth_tag').notNull(),
+    encryptedRefreshToken: text('encrypted_refresh_token'),
+    refreshIv: text('refresh_iv'),
+    refreshAuthTag: text('refresh_auth_tag'),
+    tokenExpiresAt: text('token_expires_at'),
+    scopesJson: text('scopes_json').notNull().default('[]'),
+    status: text('status').notNull().default('connected'),
+    lastSyncedAt: text('last_synced_at'),
+    connectedAt: text('connected_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_youtube_connections_workspace').on(table.workspaceId),
+  ],
+);

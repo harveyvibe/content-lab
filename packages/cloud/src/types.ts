@@ -170,3 +170,18 @@ export interface CreditPackMeta {
   tagline: string;
   highlight?: boolean;
 }
+
+export interface YouTubeConnectionRecord {
+  id: number;
+  workspaceId: string;
+  channelId: string;
+  channelTitle: string;
+  channelHandle: string | null;
+  channelAvatarUrl: string | null;
+  subscriberCount: number | null;
+  scopes: string[];
+  status: 'connected' | 'reconnect_required';
+  lastSyncedAt: string | null;
+  connectedAt: string;
+  updatedAt: string;
+}
