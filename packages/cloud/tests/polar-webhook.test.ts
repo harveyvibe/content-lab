@@ -169,6 +169,178 @@ describe('gateway/polar webhooks, checkout & customer portal', () => {
     expect(wsAfterCancel.proExpiresAt).toBeNull();
   });
 
+  it('preserves Pro access until current_period_end on subscription.canceled/updated, and revokes immediately on subscription.revoked', async () => {
+    const ws = await ensureUserWorkspace('u_polar_grace', 'Polar Grace User');
+    const secret = Buffer.from('super-secret-polar-key-32-bytes!!').toString(
+      'base64',
+    );
+    const nowSec = Math.floor(Date.now() / 1000);
+    const futureEnd = new Date(Date.now() + 14 * 86_400_000).toISOString();
+
+    // Activate Pro
+    const activeBody = JSON.stringify({
+      type: 'subscription.active',
+      data: {
+        id: 'sub_grace_001',
+        current_period_end: futureEnd,
+        metadata: { workspaceId: ws.id },
+      },
+    });
+    const activeRes = await processBillingWebhook({
+      rawBody: activeBody,
+      signatureHeader: signStandardWebhook(secret, 'msg_g_act', nowSec, activeBody),
+      webhookId: 'msg_g_act',
+      webhookTimestamp: String(nowSec),
+      webhookSecret: secret,
+    });
+    expect(activeRes.ok).toBe(true);
+    expect((await getWorkspace(ws.id)).plan).toBe('pro');
+
+    // subscription.canceled WITH future current_period_end keeps Pro until futureEnd
+    const cancelWithEndBody = JSON.stringify({
+      type: 'subscription.canceled',
+      data: {
+        id: 'sub_grace_001',
+        status: 'canceled',
+        current_period_end: futureEnd,
+        metadata: { workspaceId: ws.id },
+      },
+    });
+    const cancelWithEndRes = await processBillingWebhook({
+      rawBody: cancelWithEndBody,
+      signatureHeader: signStandardWebhook(
+        secret,
+        'msg_g_cancel',
+        nowSec,
+        cancelWithEndBody,
+      ),
+      webhookId: 'msg_g_cancel',
+      webhookTimestamp: String(nowSec),
+      webhookSecret: secret,
+    });
+    expect(cancelWithEndRes.ok).toBe(true);
+    const wsAfterCancelGrace = await getWorkspace(ws.id);
+    expect(wsAfterCancelGrace.plan).toBe('pro');
+    expect(wsAfterCancelGrace.proExpiresAt).toBe(futureEnd);
+
+    // subscription.updated with status=canceled and future current_period_end also keeps Pro
+    const updatedCancelBody = JSON.stringify({
+      type: 'subscription.updated',
+      data: {
+        id: 'sub_grace_001',
+        status: 'canceled',
+        current_period_end: futureEnd,
+        metadata: { workspaceId: ws.id },
+      },
+    });
+    const updatedCancelRes = await processBillingWebhook({
+      rawBody: updatedCancelBody,
+      signatureHeader: signStandardWebhook(
+        secret,
+        'msg_g_upd_cancel',
+        nowSec,
+        updatedCancelBody,
+      ),
+      webhookId: 'msg_g_upd_cancel',
+      webhookTimestamp: String(nowSec),
+      webhookSecret: secret,
+    });
+    expect(updatedCancelRes.ok).toBe(true);
+    const wsAfterUpdatedCancel = await getWorkspace(ws.id);
+    expect(wsAfterUpdatedCancel.plan).toBe('pro');
+    expect(wsAfterUpdatedCancel.proExpiresAt).toBe(futureEnd);
+
+    // subscription.revoked revokes Pro immediately even with a future current_period_end
+    const revokeBody = JSON.stringify({
+      type: 'subscription.revoked',
+      data: {
+        id: 'sub_grace_001',
+        status: 'revoked',
+        current_period_end: futureEnd,
+        metadata: { workspaceId: ws.id },
+      },
+    });
+    const revokeRes = await processBillingWebhook({
+      rawBody: revokeBody,
+      signatureHeader: signStandardWebhook(
+        secret,
+        'msg_g_revoke',
+        nowSec,
+        revokeBody,
+      ),
+      webhookId: 'msg_g_revoke',
+      webhookTimestamp: String(nowSec),
+      webhookSecret: secret,
+    });
+    expect(revokeRes.ok).toBe(true);
+    const wsAfterRevoke = await getWorkspace(ws.id);
+    expect(wsAfterRevoke.plan).toBe('free_trial');
+    expect(wsAfterRevoke.proExpiresAt).toBeNull();
+
+    // Out-of-order subscription.updated with status='canceled', ended_at in past, and future current_period_end must NOT restore Pro
+    const endedUpdateBody = JSON.stringify({
+      type: 'subscription.updated',
+      data: {
+        id: 'sub_grace_001',
+        status: 'canceled',
+        ended_at: new Date(Date.now() - 60_000).toISOString(),
+        current_period_end: futureEnd,
+        metadata: { workspaceId: ws.id },
+      },
+    });
+    const endedUpdateRes = await processBillingWebhook({
+      rawBody: endedUpdateBody,
+      signatureHeader: signStandardWebhook(
+        secret,
+        'msg_g_ended_after_revoke',
+        nowSec,
+        endedUpdateBody,
+      ),
+      webhookId: 'msg_g_ended_after_revoke',
+      webhookTimestamp: String(nowSec),
+      webhookSecret: secret,
+    });
+    expect(endedUpdateRes.ok).toBe(true);
+    const wsAfterEndedUpdate = await getWorkspace(ws.id);
+    expect(wsAfterEndedUpdate.plan).toBe('free_trial');
+    expect(wsAfterEndedUpdate.proExpiresAt).toBeNull();
+
+    // Immediate cancellation (cancel_at_period_end: false) with future current_period_end must also revoke immediately
+    await processBillingWebhook({
+      rawBody: activeBody,
+      signatureHeader: signStandardWebhook(secret, 'msg_g_reactivate', nowSec, activeBody),
+      webhookId: 'msg_g_reactivate',
+      webhookTimestamp: String(nowSec),
+      webhookSecret: secret,
+    });
+    const immediateCancelBody = JSON.stringify({
+      type: 'subscription.updated',
+      data: {
+        id: 'sub_grace_001',
+        status: 'canceled',
+        cancel_at_period_end: false,
+        current_period_end: futureEnd,
+        metadata: { workspaceId: ws.id },
+      },
+    });
+    const immediateCancelRes = await processBillingWebhook({
+      rawBody: immediateCancelBody,
+      signatureHeader: signStandardWebhook(
+        secret,
+        'msg_g_immediate_cancel',
+        nowSec,
+        immediateCancelBody,
+      ),
+      webhookId: 'msg_g_immediate_cancel',
+      webhookTimestamp: String(nowSec),
+      webhookSecret: secret,
+    });
+    expect(immediateCancelRes.ok).toBe(true);
+    const wsAfterImmediateCancel = await getWorkspace(ws.id);
+    expect(wsAfterImmediateCancel.plan).toBe('free_trial');
+    expect(wsAfterImmediateCancel.proExpiresAt).toBeNull();
+  });
+
   it('creates Polar.sh checkout session and self-serve customer portal session', async () => {
     process.env.POLAR_ACCESS_TOKEN = 'polar_oat_test';
     process.env.POLAR_PRODUCT_CREDIT_5 = 'prod_5_id';

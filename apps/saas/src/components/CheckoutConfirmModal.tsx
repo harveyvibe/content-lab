@@ -103,13 +103,14 @@ function getPackDetails(packId: CheckoutPackId): PackDetailedSpec {
       billingLabel: 'Monthly, auto-renews until canceled',
       deliveryLabel: 'Activates immediately after checkout',
       included: [
-        'Unlimited Outlier Discovery, Channel Explorer & Keyword Ideas',
-        'Unlimited 9-Signal YPP Safety Audits & Pre-Publish Flight Checks',
-        'AI Packaging Studio included (thumbnail vision audit, 8 title remixes, 30s hooks)',
+        '50,000 fair-use credits/month across Outliers, Channel Explorer & Keywords',
+        '9-Signal YPP Safety Audits & Pre-Publish Flight Checks included',
+        'AI Packaging Studio included (5,000 managed AI credits/day; BYOK exempt)',
+        'Prepaid Creator Credits automatically cover overage if a cap is reached',
         'Self-serve cancellation & billing management anytime via Polar portal',
       ],
       capacityItems: [],
-      finePrint: `By confirming, you will continue to Polar.sh to start Creator Pro at $${pack.priceUsd.toFixed(2)}/month. Your subscription renews automatically each month unless canceled in Plan & Credits → Manage Subscription.`,
+      finePrint: `By confirming, you will continue to Polar.sh to start Creator Pro at $${pack.priceUsd.toFixed(2)}/month. Includes 50,000 fair-use credits per calendar month UTC (5,000 managed AI credits/day UTC; BYOK exempt). Renews automatically each month unless canceled in Plan & Credits → Manage Subscription.`,
     };
   }
 
@@ -326,7 +327,7 @@ export function CheckoutConfirmBody({
                     {' '}
                     →{' '}
                     <strong className="text-cl-accent-ink">
-                      Creator Pro (Unlimited)
+                      Creator Pro (50K cr/mo)
                     </strong>
                   </>
                 )}
@@ -350,7 +351,7 @@ export function CheckoutConfirmBody({
             <span className="font-medium text-cl-ink-secondary">
               {pack.credits !== null
                 ? `${pack.credits.toLocaleString('en-US')} non-expiring credits`
-                : 'Unlimited standard research + AI Studio'}
+                : '50,000 fair-use credits/mo + AI Studio'}
             </span>
           )}
 
@@ -409,7 +410,7 @@ export function CheckoutConfirmBody({
                   <span className="text-[10px] text-cl-ink-muted">
                     {option.credits !== null
                       ? `${(option.credits / 1000).toFixed(0)}K cr`
-                      : 'Unlimited'}
+                      : '50K cr/mo'}
                   </span>
                 </button>
               );

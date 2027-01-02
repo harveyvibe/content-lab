@@ -4,6 +4,7 @@ import {
   createGatewayApiKey,
   deleteByokVaultSecret,
   getTodaySpendMicros,
+  getUsageAnalyticsSummary,
   getWorkspace,
   listByokVaultSecrets,
   listCreditLedger,
@@ -58,14 +59,21 @@ const deleteSchema = z.discriminatedUnion('action', [
 
 async function buildAccountPayload(workspaceId: string) {
   const workspace = await getWorkspace(workspaceId);
-  const [todaySpendMicros, apiKeys, vaultSecrets, ledger, callLogs] =
-    await Promise.all([
-      getTodaySpendMicros(workspace.id),
-      listGatewayApiKeys(workspace.id),
-      listByokVaultSecrets(workspace.id),
-      listCreditLedger(workspace.id, 40),
-      listToolCallLogs(workspace.id, 50),
-    ]);
+  const [
+    todaySpendMicros,
+    apiKeys,
+    vaultSecrets,
+    ledger,
+    callLogs,
+    usageAnalytics,
+  ] = await Promise.all([
+    getTodaySpendMicros(workspace.id),
+    listGatewayApiKeys(workspace.id),
+    listByokVaultSecrets(workspace.id),
+    listCreditLedger(workspace.id, 40),
+    listToolCallLogs(workspace.id, 50),
+    getUsageAnalyticsSummary(workspace.id, 30),
+  ]);
 
   return {
     workspace: {
@@ -84,6 +92,7 @@ async function buildAccountPayload(workspaceId: string) {
     vaultSecrets,
     ledger,
     callLogs,
+    usageAnalytics,
   };
 }
 
