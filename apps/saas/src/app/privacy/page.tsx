@@ -147,14 +147,7 @@ export default function PrivacyPage() {
               >
                 Account Settings
               </Link>{' '}
-              (Danger Zone) or by emailing{' '}
-              <a
-                href="mailto:support@contentlab.dev"
-                className="font-medium text-cl-accent underline hover:opacity-80"
-              >
-                support@contentlab.dev
-              </a>
-              .
+              (Danger Zone).
             </p>
           </section>
         </div>

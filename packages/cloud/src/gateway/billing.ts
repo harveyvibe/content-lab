@@ -931,34 +931,45 @@ export async function reserveWorkspaceExecution(input: {
 
     if (capError) {
       // Allow capped Pro users to spend prepaid Creator Credits without touching starter trial slots
-      const todaySpendMicros = await getTodaySpendMicros(ws.id);
-      if (
-        totalMonthlyIncrement > 0 &&
-        todaySpendMicros + totalMonthlyIncrement <= ws.dailySpendCapMicros
-      ) {
-        const debitRes = await raw.execute({
-          sql: `
-            UPDATE gateway_workspaces
-            SET balance_micros = balance_micros - ?,
-                updated_at = ?
-            WHERE id = ? AND balance_micros >= ?
-            RETURNING *;
-          `,
-          args: [totalMonthlyIncrement, nowIso, ws.id, totalMonthlyIncrement],
-        });
-        if (debitRes.rows[0]) {
-          return {
-            ok: true,
-            reservation: {
-              billingMode: 'credit_charged',
-              costMicros: totalMonthlyIncrement,
-              workspace: mapRawWorkspaceRow(
-                debitRes.rows[0] as Record<string, unknown>,
-              ),
-              toolId: input.toolId,
-              ledgerCommitted: false,
-            },
-          };
+      if (totalMonthlyIncrement > 0) {
+        const freshWs = await getWorkspace(ws.id);
+        if (freshWs.balanceMicros >= totalMonthlyIncrement) {
+          const todaySpendMicros = await getTodaySpendMicros(ws.id);
+          if (
+            todaySpendMicros + totalMonthlyIncrement >
+            freshWs.dailySpendCapMicros
+          ) {
+            return {
+              ok: false,
+              status: 429,
+              code: 'DAILY_SPEND_CAP_EXCEEDED',
+              error: `Creator Pro fair-use limit reached and prepaid credit fallback is blocked by your daily spend cap (${formatMicroUsd(todaySpendMicros)} / ${formatMicroUsd(freshWs.dailySpendCapMicros)}). Adjust your daily spend cap in Account settings.`,
+            };
+          }
+          const debitRes = await raw.execute({
+            sql: `
+              UPDATE gateway_workspaces
+              SET balance_micros = balance_micros - ?,
+                  updated_at = ?
+              WHERE id = ? AND balance_micros >= ?
+              RETURNING *;
+            `,
+            args: [totalMonthlyIncrement, nowIso, ws.id, totalMonthlyIncrement],
+          });
+          if (debitRes.rows[0]) {
+            return {
+              ok: true,
+              reservation: {
+                billingMode: 'credit_charged',
+                costMicros: totalMonthlyIncrement,
+                workspace: mapRawWorkspaceRow(
+                  debitRes.rows[0] as Record<string, unknown>,
+                ),
+                toolId: input.toolId,
+                ledgerCommitted: false,
+              },
+            };
+          }
         }
       }
 
