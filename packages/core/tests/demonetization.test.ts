@@ -822,4 +822,62 @@ describe('analytics/demonetization & thumbnail-similarity', () => {
     expect(cadenceMove?.action).not.toMatch(/within a healthy creator range/i);
     expect(cadenceMove?.action).toMatch(/could not be measured/i);
   });
+
+  it('excludes Shorts placeholder durations from monotony/diversity and marks undated YPP uploads partial_unverified', () => {
+    const now = new Date('2026-12-16T12:00:00.000Z');
+    const channel: ChannelSummary = {
+      id: 'UCshortsv20000000000001',
+      handle: '@ShortsDaily',
+      title: 'Shorts Daily',
+      description: 'Fast tutorials, comparisons, experiments, and breakdowns.',
+      avatarUrl: 'https://example.com/a.jpg',
+      bannerUrl: 'https://example.com/b.jpg',
+      subscriberCount: 2_000,
+      totalViews: 900_000,
+      videoCount: 40,
+      country: 'US',
+      medianViewsLong: null,
+      medianViewsShort: 45_000,
+      medianVphLong: null,
+      fetchedAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    };
+    const titles = [
+      'How to Tune Espresso Grinders Fast',
+      'iPhone vs Pixel Night Shot Test',
+      'I Built a Tiny Desk Lamp in 1 Hour',
+      '5 Mistakes Beginners Make With Soldering',
+      'Inside Mechanical Keyboard Switches',
+      'Why Solid State Batteries Matter Next Year',
+    ];
+    const shorts: VideoRecord[] = titles.map((t, i) => ({
+      ...makeVideo(`shonly0000${i}`, t, 45, i + 1),
+      isShort: true,
+      durationSeconds: 45,
+      publishedAt: null,
+      publishedText: null,
+    }));
+
+    const audit = evaluateDemonetizationRisk({
+      channel,
+      videos: shorts,
+      thumbnailAnalysis: {
+        avgSimilarity: 0.25,
+        maxPairSimilarity: 0.4,
+        highSimilarityPairsCount: 0,
+        comparedCount: 15,
+        sampledCount: 6,
+        topSimilarPairs: [],
+      },
+      transcripts: [],
+      now,
+    });
+
+    const durSig = audit.signals.find((s) => s.id === 'uniform_duration')!;
+    const divSig = audit.signals.find((s) => s.id === 'low_format_diversity')!;
+    expect(durSig.dataQuality).toBe('insufficient');
+    expect(durSig.riskScore).toBe(0);
+    expect(divSig.riskScore).toBeLessThan(50);
+    expect(audit.yppEligibility?.tier1.eligibleStatus).toBe('partial_unverified');
+  });
 });

@@ -431,6 +431,7 @@ function computeYppEligibility(
 
   let uploadsLast90Days = 0;
   let datedCount = 0;
+  let undatedCount = 0;
   let datedShortsViews90d = 0;
   let datedShortsCount90d = 0;
   let hasUndatedShorts = false;
@@ -438,6 +439,7 @@ function computeYppEligibility(
   for (const v of videos) {
     const parsedTs = v.publishedAt ? Date.parse(v.publishedAt) : Number.NaN;
     if (Number.isNaN(parsedTs)) {
+      undatedCount += 1;
       if (v.isShort) hasUndatedShorts = true;
       continue;
     }
@@ -475,6 +477,10 @@ function computeYppEligibility(
     const meetsSubs = subs !== null && subs >= subscribersTarget;
     const meetsUploads =
       uploadsTarget90Days <= 0 || uploadsLast90Days >= uploadsTarget90Days;
+    const uploadsUnverified =
+      undatedCount > 0 &&
+      uploadsTarget90Days > 0 &&
+      uploadsLast90Days < uploadsTarget90Days;
     const meetsShorts =
       shortsViews90d !== null && shortsViews90d >= shortsViewsTarget;
 
@@ -482,7 +488,7 @@ function computeYppEligibility(
       'in_progress';
     if (meetsSubs && meetsUploads && meetsShorts) {
       eligibleStatus = 'eligible';
-    } else if (meetsSubs && meetsUploads) {
+    } else if (meetsSubs && (meetsUploads || uploadsUnverified)) {
       eligibleStatus = 'partial_unverified';
     }
 
@@ -521,7 +527,7 @@ function computeYppEligibility(
       10_000_000,
     ),
     exclusionsNote:
-      'Valid public watch hours exclude Shorts feed views, private/unlisted/deleted videos, paid ad campaigns (Google Ads), unarchived livestreams, and Stories. Public 90-day Shorts views reflect a sampled lower bound from fetched uploads only — connect YouTube Analytics or check YouTube Studio Earn for exact 365-day watch hours and Shorts views.',
+      'Valid public watch hours exclude Shorts feed views, private/unlisted/deleted videos, paid ad campaigns (Google Ads), unarchived livestreams, and Stories. Public 90-day upload counts and Shorts views reflect sampled lower bounds from fetched uploads (especially when uploads lack publish dates) — connect YouTube Analytics or check YouTube Studio Earn for exact 365-day watch hours, upload count, and Shorts views.',
     policyFrameworkNote:
       'Assessed alongside YouTube Partner Program (YPP) Monetization Policies, including the July 2025 Inauthentic Content & Reused Content enforcement update.',
   };
@@ -892,10 +898,14 @@ export function evaluateDemonetizationRisk(
     (thumbRiskScore >= 55 && thumbDataQuality !== 'insufficient') ||
     titleRiskScore >= 55;
 
-  // 3. Uniform Video Length (weight 10)
+  // 3. Uniform Video Length (weight 10) — exclude Shorts since InnerTube assigns a 45s placeholder
   let durationCv: number | null = null;
   {
-    const timedVideos = analysisPool.filter((v) => v.durationSeconds > 0);
+    const isShortsOnlyPool =
+      analysisPool.length > 0 && analysisPool.every((v) => v.isShort);
+    const timedVideos = analysisPool.filter(
+      (v) => !v.isShort && v.durationSeconds > 0,
+    );
     const durations = timedVideos.map((v) => v.durationSeconds);
 
     if (durations.length < 4) {
@@ -905,9 +915,12 @@ export function evaluateDemonetizationRisk(
         status: 'safe',
         riskScore: 0,
         weight: 10,
-        metricValue: 'Insufficient duration data',
-        evidence:
-          'Fewer than 4 videos with known duration; excluded from weighted risk score.',
+        metricValue: isShortsOnlyPool
+          ? 'Shorts catalog (duration N/A)'
+          : 'Insufficient duration data',
+        evidence: isShortsOnlyPool
+          ? 'Shorts-only catalog — InnerTube Shorts durations are placeholders and Shorts are inherently short-form; excluded from weighted risk score.'
+          : 'Fewer than 4 long-form videos with known duration; excluded from weighted risk score.',
         recommendation:
           'Let topic depth dictate video length naturally across uploads.',
         dataSource: 'automated',
@@ -1271,15 +1284,21 @@ export function evaluateDemonetizationRisk(
 
   // 7. Low Format Diversity (weight 8)
   {
+    const isShortsOnlyPool =
+      analysisPool.length > 0 && analysisPool.every((v) => v.isShort);
     const buckets = new Set<string>();
     const archetypes = new Set<string>();
     const allTitleTokens: string[] = [];
 
     for (const v of analysisPool) {
       const arch = classifyTitleArchetype(v.title);
-      const dur = durationBucket(v.durationSeconds);
       archetypes.add(arch);
-      buckets.add(`${arch}:${dur}`);
+      if (isShortsOnlyPool) {
+        buckets.add(arch);
+      } else {
+        const dur = durationBucket(v.durationSeconds);
+        buckets.add(`${arch}:${dur}`);
+      }
       allTitleTokens.push(...tokenizeTitle(v.title));
     }
 
@@ -1288,7 +1307,17 @@ export function evaluateDemonetizationRisk(
       allTitleTokens.length > 0 ? uniqueTitleTokens / allTitleTokens.length : 0;
 
     let score = 20;
-    if (buckets.size <= 2) {
+    if (isShortsOnlyPool) {
+      if (archetypes.size <= 1) {
+        score = 72;
+      } else if (archetypes.size === 2) {
+        score = 42;
+      } else if (archetypes.size === 3) {
+        score = 24;
+      } else {
+        score = 12;
+      }
+    } else if (buckets.size <= 2) {
       score = 84;
     } else if (buckets.size === 3) {
       score = 50;
@@ -1315,8 +1344,12 @@ export function evaluateDemonetizationRisk(
       status: statusFromScore(clamped),
       riskScore: clamped,
       weight: 8,
-      metricValue: `${buckets.size} format buckets · ${Math.round(titleLexicalDiversity * 100)}% topic variety`,
-      evidence: `Observed ${buckets.size} unique title-archetype × runtime combinations (${archetypes.size} archetypes) with ${Math.round(titleLexicalDiversity * 100)}% unique title vocabulary across ${analysisPool.length} uploads.`,
+      metricValue: isShortsOnlyPool
+        ? `${archetypes.size} Shorts archetypes · ${Math.round(titleLexicalDiversity * 100)}% topic variety`
+        : `${buckets.size} format buckets · ${Math.round(titleLexicalDiversity * 100)}% topic variety`,
+      evidence: isShortsOnlyPool
+        ? `Observed ${archetypes.size} unique title archetypes across ${analysisPool.length} Shorts (duration buckets omitted because Shorts durations are placeholders) with ${Math.round(titleLexicalDiversity * 100)}% unique title vocabulary.`
+        : `Observed ${buckets.size} unique title-archetype × runtime combinations (${archetypes.size} archetypes) with ${Math.round(titleLexicalDiversity * 100)}% unique title vocabulary across ${analysisPool.length} uploads.`,
       recommendation:
         'Expand into 5–10 recurring formats (case studies, comparisons, experiments, deep dives, tutorials) so the channel is not flagged as single-template mass output.',
       dataSource: 'automated',
