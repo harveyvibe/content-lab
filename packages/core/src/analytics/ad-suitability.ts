@@ -48,7 +48,7 @@ const SENSITIVE_TOPIC_PATTERNS: Array<{
   {
     label: 'illicit drug promotion',
     severity: 'medium',
-    regex: /(?<![\p{L}\p{N}])(?:how to buy cocaine|heroin trip|meth recipe|selling weed|overdose tutorial|mua ma túy|cách phê)(?![\p{L}\p{N}])/iu,
+    regex: /(?<![\p{L}\p{N}])(?:how to buy cocaine|heroin trip|meth recipe|selling weed|overdose tutorial|mua ma túy|cách phê cần|cách phê thuốc|cách phê ma túy)(?![\p{L}\p{N}])/iu,
     fix: 'Reframe as educational harm-reduction or historical context without actionable acquisition or glamour cues.',
   },
   {

@@ -205,6 +205,22 @@ describe('analytics/studio-csv', () => {
     expect(analysis.packagingBottlenecks).toHaveLength(0);
     expect(analysis.recommendations[0]).toMatch(/click-through rate/i);
   });
+
+  it('parses localized decimal-comma numbers in YouTube Studio CSV exports', () => {
+    const csv = [
+      'Nội dung,Tiêu đề video,Lượt xem,Thời gian xem (giờ),Số lượt hiển thị,Tỷ lệ nhấp của số lượt hiển thị (%),Tỷ lệ phần trăm đã xem trung bình (%)',
+      'vidLoc00001,Video A,10.000,"1.234,5",50.000,"4,52","51,2"',
+      'vidLoc00002,Video B,5.000,"420,25",25.000,"6,80","38,4"',
+    ].join('\n');
+
+    const analysis = analyzeYouTubeStudioCsv(csv);
+    expect(analysis.rows[0]?.ctrPct).toBeCloseTo(4.52, 2);
+    expect(analysis.rows[0]?.watchTimeHours).toBeCloseTo(1234.5, 1);
+    expect(analysis.rows[0]?.avgViewPct).toBeCloseTo(51.2, 1);
+    expect(analysis.rows[0]?.views).toBe(10000);
+    expect(analysis.rows[1]?.ctrPct).toBeCloseTo(6.8, 2);
+    expect(analysis.medianCtrPct).toBeCloseTo(5.66, 2);
+  });
 });
 
 describe('analytics/outlier undated fix, seo modernization & prompt extraIntel', () => {

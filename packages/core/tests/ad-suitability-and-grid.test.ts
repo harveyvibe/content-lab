@@ -186,4 +186,12 @@ describe('analytics/ad-suitability & thumbnail-grid', () => {
       { hasImage: false, userPrompt: 'grid=false' },
     ]);
   });
+
+  it('does not flag Vietnamese literary critique or approval phrases as drug promotion', () => {
+    const critique = evaluateAdSuitabilityRisk({
+      title: 'Cách phê bình văn học hiện đại cho học sinh',
+      description: 'Hướng dẫn cách phê duyệt bài luận nhanh chóng và khách quan.',
+    });
+    expect(critique.flags.some((f) => f.category === 'sensitive_topic')).toBe(false);
+  });
 });

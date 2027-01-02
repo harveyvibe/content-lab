@@ -214,7 +214,7 @@ export const DEMONETIZATION_AI_CLICHES = [
 
 const REUSED_COMPILATION_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: 'compilation', regex: /\bcompilation\b/i },
-  { label: 'clips', regex: /\b(?:clips|podcast clips|twitch clips|viral clips)\b/i },
+  { label: 'clips', regex: /\b(?:podcast clips|twitch clips|viral clips|stream clips|clip channel)\b/i },
   { label: 'best moments', regex: /\b(?:best moments|funniest moments|top moments)\b/i },
   { label: 'shorts compilation', regex: /\bshorts?\s+compilation\b/i },
   { label: 'reupload', regex: /\b(?:reupload|re-upload|reup|re-up)\b/i },
@@ -1387,8 +1387,39 @@ export function evaluateDemonetizationRisk(
     const apiYmylRegex =
       /\b(?:finance|investment|investing|cryptocurrency|bitcoin|health|medicine|politics|law|legal|government)\b/i;
 
+    const videosWithDesc = analysisPool.filter((v) =>
+      Boolean(v.description?.trim()),
+    );
+    const boilerplateLines = new Set<string>();
+    if (videosWithDesc.length >= 3) {
+      const lineFreq = new Map<string, number>();
+      for (const v of videosWithDesc) {
+        const seenInVideo = new Set<string>();
+        for (const rawLine of (v.description ?? '').split(/\r?\n/)) {
+          const norm = rawLine.trim().toLowerCase().replace(/\s+/g, ' ');
+          if (norm.length >= 8 && !seenInVideo.has(norm)) {
+            seenInVideo.add(norm);
+            lineFreq.set(norm, (lineFreq.get(norm) ?? 0) + 1);
+          }
+        }
+      }
+      const threshold = Math.ceil(videosWithDesc.length * 0.6);
+      for (const [line, count] of lineFreq.entries()) {
+        if (count >= threshold) {
+          boilerplateLines.add(line);
+        }
+      }
+    }
+
     for (const v of analysisPool) {
-      const text = `${v.title} ${v.description ?? ''}`;
+      const cleanedDesc = (v.description ?? '')
+        .split(/\r?\n/)
+        .filter((rawLine) => {
+          const norm = rawLine.trim().toLowerCase().replace(/\s+/g, ' ');
+          return !boilerplateLines.has(norm);
+        })
+        .join('\n');
+      const text = `${v.title} ${cleanedDesc}`;
       for (const p of REUSED_COMPILATION_PATTERNS) {
         if (p.regex.test(text)) {
           reusedHits.push({ video: v, cue: p.label });
@@ -1422,9 +1453,6 @@ export function evaluateDemonetizationRisk(
       }
       if (v.license === 'creativeCommon') {
         dataApiHits.push({ video: v, cue: 'Creative Commons license' });
-      }
-      if (v.licensedContent === true) {
-        dataApiHits.push({ video: v, cue: 'licensedContent flag' });
       }
     }
 

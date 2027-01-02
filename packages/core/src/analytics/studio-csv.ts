@@ -66,14 +66,55 @@ function parseRfc4180Csv(input: string): string[][] {
   return rows;
 }
 
-function parseNumericCell(raw: string | undefined): number | null {
+function parseNumericCell(
+  raw: string | undefined,
+  preferCommaDecimal = false,
+): number | null {
   if (!raw) return null;
-  const cleaned = raw.trim().replace(/[%\s]/g, '');
-  if (!cleaned || cleaned === '-' || cleaned === '—' || cleaned.toLowerCase() === 'n/a') {
+  const cleaned = raw.trim().replace(/[%\s\u00A0]/g, '');
+  if (
+    !cleaned ||
+    cleaned === '-' ||
+    cleaned === '—' ||
+    cleaned.toLowerCase() === 'n/a'
+  ) {
     return null;
   }
-  // Handle standard English thousands commas (e.g. "12,345.6")
-  const normalized = cleaned.replace(/,/g, '');
+  const hasComma = cleaned.includes(',');
+  const hasDot = cleaned.includes('.');
+  let normalized = cleaned;
+  if (hasComma && hasDot) {
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      // European / localized format: "1.234,56"
+      normalized = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      // English format: "1,234.56"
+      normalized = cleaned.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    const commaCount = (cleaned.match(/,/g) ?? []).length;
+    if (commaCount > 1) {
+      // Multiple commas are thousands separators: "1,234,567"
+      normalized = cleaned.replace(/,/g, '');
+    } else {
+      const [, frac = ''] = cleaned.split(',');
+      if (frac.length === 1 || frac.length === 2) {
+        // Decimal comma: "4,52" or "48,0"
+        normalized = cleaned.replace(',', '.');
+      } else if (frac.length === 3 && preferCommaDecimal) {
+        normalized = cleaned.replace(',', '.');
+      } else {
+        normalized = cleaned.replace(/,/g, '');
+      }
+    }
+  } else if (hasDot && preferCommaDecimal) {
+    const dotCount = (cleaned.match(/\./g) ?? []).length;
+    const [, frac = ''] = cleaned.split('.');
+    if (dotCount > 1 || frac.length === 3) {
+      // Localized thousands dot separator: "10.000" or "1.234.567"
+      normalized = cleaned.replace(/\./g, '');
+    }
+  }
   const num = Number(normalized);
   return Number.isFinite(num) ? num : null;
 }
@@ -153,6 +194,17 @@ export function analyzeYouTubeStudioCsv(csvText: string): StudioCsvAnalysis {
   }
 
   const headers = grid[0]!.map(normalizeHeader);
+  const hasLocalizedDecimalHeader = headers.some((h) =>
+    /tỷ lệ|lượt xem|thời gian|porcentaje|vistas|taux|vues|klickrate|aufrufe/.test(
+      h,
+    ),
+  );
+  const hasCommaDecimalCell = grid
+    .slice(1)
+    .some((row) =>
+      row.some((cell) => /^-?\d+(?:\.\d{3})*,\d{1,2}%?$/.test(cell.trim())),
+    );
+  const preferCommaDecimal = hasLocalizedDecimalHeader || hasCommaDecimalCell;
 
   const colContent = findColumnIndex(headers, [
     /^content$/,
@@ -265,20 +317,44 @@ export function analyzeYouTubeStudioCsv(csvText: string): StudioCsvAnalysis {
         : null;
 
     const publishedRaw = colPublished >= 0 ? (cells[colPublished] ?? '').trim() : '';
-    const views = Math.max(0, Math.round(parseNumericCell(colViews >= 0 ? cells[colViews] : undefined) ?? 0));
+    const views = Math.max(
+      0,
+      Math.round(
+        parseNumericCell(
+          colViews >= 0 ? cells[colViews] : undefined,
+          preferCommaDecimal,
+        ) ?? 0,
+      ),
+    );
     const watchTimeHours = roundTo(
-      Math.max(0, parseNumericCell(colWatchHours >= 0 ? cells[colWatchHours] : undefined) ?? 0),
+      Math.max(
+        0,
+        parseNumericCell(
+          colWatchHours >= 0 ? cells[colWatchHours] : undefined,
+          preferCommaDecimal,
+        ) ?? 0,
+      ),
       2,
     );
     const subscribersDelta = Math.round(
-      parseNumericCell(colSubs >= 0 ? cells[colSubs] : undefined) ?? 0,
+      parseNumericCell(
+        colSubs >= 0 ? cells[colSubs] : undefined,
+        preferCommaDecimal,
+      ) ?? 0,
     );
     const impressions = Math.max(
       0,
-      Math.round(parseNumericCell(colImpressions >= 0 ? cells[colImpressions] : undefined) ?? 0),
+      Math.round(
+        parseNumericCell(
+          colImpressions >= 0 ? cells[colImpressions] : undefined,
+          preferCommaDecimal,
+        ) ?? 0,
+      ),
     );
     const rawCtr =
-      colCtr >= 0 ? parseNumericCell(cells[colCtr]) : null;
+      colCtr >= 0
+        ? parseNumericCell(cells[colCtr], preferCommaDecimal)
+        : null;
     const ctrPct =
       rawCtr !== null ? roundTo(Math.max(0, rawCtr), 2) : null;
     const avgViewDurationSec = parseDurationCellToSeconds(
@@ -286,6 +362,7 @@ export function analyzeYouTubeStudioCsv(csvText: string): StudioCsvAnalysis {
     );
     const avgViewPctRaw = parseNumericCell(
       colAvp >= 0 ? cells[colAvp] : undefined,
+      preferCommaDecimal,
     );
     const avgViewPct = avgViewPctRaw !== null ? roundTo(avgViewPctRaw, 1) : null;
 

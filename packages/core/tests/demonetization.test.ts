@@ -721,4 +721,56 @@ describe('analytics/demonetization & thumbnail-similarity', () => {
     expect(audit.yppEligibility?.tier2.shortsViews90d).toBeNull();
     expect(audit.yppEligibility?.exclusionsNote).toMatch(/sampled lower bound/i);
   });
+
+  it('ignores licensedContent=true flags and repeated boilerplate description footers', () => {
+    const now = new Date('2026-12-16T12:00:00.000Z');
+    const channel: ChannelSummary = {
+      id: 'UCpartner000000000000001',
+      handle: '@PartnerStudio',
+      title: 'Partner Studio',
+      description: 'Original weekly engineering interviews.',
+      avatarUrl: 'https://example.com/a.jpg',
+      bannerUrl: 'https://example.com/b.jpg',
+      subscriberCount: 40_000,
+      totalViews: 2_000_000,
+      videoCount: 40,
+      country: 'US',
+      medianViewsLong: 35_000,
+      medianViewsShort: null,
+      medianVphLong: 250,
+      fetchedAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    };
+    const videos: VideoRecord[] = Array.from({ length: 5 }, (_, i) => ({
+      ...makeVideo(
+        `partner000${i}`,
+        `Engineering Deep Dive ${i + 1}: System Design`,
+        520 + i * 35,
+        i * 7 + 3,
+      ),
+      description: `Original discussion about distributed caching episode ${i + 1}.\nSubscribe to my clips channel for bonus moments.`,
+      licensedContent: true,
+      license: 'youtube',
+    }));
+
+    const audit = evaluateDemonetizationRisk({
+      channel,
+      videos,
+      thumbnailAnalysis: {
+        avgSimilarity: 0.2,
+        maxPairSimilarity: 0.35,
+        highSimilarityPairsCount: 0,
+        comparedCount: 10,
+        sampledCount: 5,
+        topSimilarPairs: [],
+      },
+      transcripts: [],
+      now,
+    });
+
+    const sig9 = audit.signals.find((s) => s.id === 'ai_voice_human_presence')!;
+    expect(sig9.evidenceItems?.some((e) => e.label.includes('licensedContent'))).toBe(false);
+    expect(sig9.evidenceItems?.some((e) => e.label.includes('clips'))).toBe(false);
+    expect(sig9.evidence).not.toMatch(/policy\/license flag/i);
+  });
 });

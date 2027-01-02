@@ -10,6 +10,7 @@ import {
   Copy,
   ExternalLink,
   FolderKanban,
+  HelpCircle,
   ImagePlus,
   Loader2,
   PlaneTakeoff,
@@ -94,7 +95,15 @@ async function normalizeImageFileToJpegBase64(file: File): Promise<string> {
   }
 }
 
-function signalStatusMeta(status: RiskLevel) {
+function signalStatusMeta(status: RiskLevel, dataQuality?: string) {
+  if (dataQuality === 'insufficient') {
+    return {
+      label: 'Not measured',
+      cls: 'border-cl-border bg-cl-surface-subtle text-cl-ink-secondary',
+      bar: 'bg-cl-border',
+      Icon: HelpCircle,
+    };
+  }
   if (status === 'high_risk') {
     return {
       label: 'High Risk',
@@ -921,7 +930,8 @@ function YppShieldInner() {
                 </h2>
                 <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                   {result.signals.map((sig) => {
-                    const badge = signalStatusMeta(sig.status);
+                    const isUnmeasured = sig.dataQuality === 'insufficient';
+                    const badge = signalStatusMeta(sig.status, sig.dataQuality);
                     const StatusIcon = badge.Icon;
                     return (
                       <div
@@ -945,12 +955,16 @@ function YppShieldInner() {
                             <span className="font-semibold text-cl-ink">
                               {sig.metricValue}
                             </span>
-                            <span>Risk {sig.riskScore}/100</span>
+                            <span>
+                              {isUnmeasured ? 'Not measured' : `Risk ${sig.riskScore}/100`}
+                            </span>
                           </div>
                           <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
                             <div
                               className={`h-full rounded-full ${badge.bar}`}
-                              style={{ width: `${Math.max(5, sig.riskScore)}%` }}
+                              style={{
+                                width: `${isUnmeasured ? 0 : Math.max(5, sig.riskScore)}%`,
+                              }}
                             />
                           </div>
                           <p className="mt-3 leading-relaxed text-cl-ink-secondary">
@@ -1258,7 +1272,8 @@ function YppShieldInner() {
 
               <div className="grid gap-3 text-xs md:grid-cols-2 lg:grid-cols-3">
                 {ppResult.checks.map((chk) => {
-                  const badge = signalStatusMeta(chk.status);
+                  const isUnmeasured = chk.dataQuality === 'insufficient';
+                  const badge = signalStatusMeta(chk.status, chk.dataQuality);
                   const Icon = badge.Icon;
                   return (
                     <div
@@ -1275,7 +1290,9 @@ function YppShieldInner() {
                         </span>
                       </div>
                       <div className="mt-2 font-mono text-[11px] font-semibold tabular-nums text-cl-accent">
-                        {chk.metricValue} · Risk {chk.riskScore}/100
+                        {isUnmeasured
+                          ? `${chk.metricValue} · Not measured`
+                          : `${chk.metricValue} · Risk ${chk.riskScore}/100`}
                       </div>
                       <p className="mt-2 text-cl-ink-secondary">{chk.evidence}</p>
                       <p className="mt-2 text-[11px] text-cl-ink">
