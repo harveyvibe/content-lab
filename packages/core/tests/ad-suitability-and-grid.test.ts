@@ -194,4 +194,24 @@ describe('analytics/ad-suitability & thumbnail-grid', () => {
     });
     expect(critique.flags.some((f) => f.category === 'sensitive_topic')).toBe(false);
   });
+
+  it('ignores anti-piracy notices and full-episode links in descriptions while keeping No Commentary titles high severity', () => {
+    const antiPiracy = evaluateAdSuitabilityRisk({
+      title: 'Building a Wooden Desk From Scrap Lumber',
+      description:
+        'Please do not re-upload this video. Vui lòng không reup dưới mọi hình thức. Watch the full episode: https://example.com/ep1',
+    });
+    expect(antiPiracy.monetizationForecast).toBe('green_full_ads');
+    expect(antiPiracy.flags.some((f) => f.category === 'copyright_reused')).toBe(false);
+
+    const rawMovie = evaluateAdSuitabilityRisk({
+      title: 'Full Movie HD (No Commentary)',
+      description: 'Uploaded for everyone to watch.',
+    });
+    const reusedFlag = rawMovie.flags.find((f) => f.category === 'copyright_reused');
+    expect(reusedFlag).toBeDefined();
+    expect(reusedFlag?.severity).toBe('high');
+    expect(reusedFlag?.location).toBe('title');
+    expect(rawMovie.monetizationForecast).toBe('yellow_limited_ads');
+  });
 });

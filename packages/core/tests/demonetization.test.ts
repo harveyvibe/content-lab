@@ -773,4 +773,53 @@ describe('analytics/demonetization & thumbnail-similarity', () => {
     expect(sig9.evidenceItems?.some((e) => e.label.includes('clips'))).toBe(false);
     expect(sig9.evidence).not.toMatch(/policy\/license flag/i);
   });
+
+  it('detects Vietnamese YMYL terms with Unicode boundaries and avoids healthy-cadence copy when dates are missing', () => {
+    const now = new Date('2026-12-16T12:00:00.000Z');
+    const channel: ChannelSummary = {
+      id: 'UCvnymyl000000000000001',
+      handle: '@CryptoVN',
+      title: 'Kênh Tài Chính',
+      description: 'Chia sẻ kiến thức đầu tư cá nhân.',
+      avatarUrl: 'https://example.com/a.jpg',
+      bannerUrl: 'https://example.com/b.jpg',
+      subscriberCount: 12_000,
+      totalViews: 400_000,
+      videoCount: 20,
+      country: 'VN',
+      medianViewsLong: 15_000,
+      medianViewsShort: null,
+      medianVphLong: 100,
+      fetchedAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    };
+    const videos: VideoRecord[] = [
+      { ...makeVideo('vnymyl0001', 'Đầu tư tiền điện tử cho người mới', 600, 1), publishedAt: null, publishedText: null },
+      { ...makeVideo('vnymyl0002', 'Phân tích tiền điện tử tháng này', 620, 2), publishedAt: null, publishedText: null },
+      { ...makeVideo('vnymyl0003', 'Rủi ro chứng khoán dài hạn', 580, 3), publishedAt: null, publishedText: null },
+    ];
+
+    const audit = evaluateDemonetizationRisk({
+      channel,
+      videos,
+      thumbnailAnalysis: {
+        avgSimilarity: null,
+        maxPairSimilarity: null,
+        highSimilarityPairsCount: 0,
+        comparedCount: 0,
+        sampledCount: 0,
+        topSimilarPairs: [],
+      },
+      transcripts: [],
+      now,
+    });
+
+    const sig9 = audit.signals.find((s) => s.id === 'ai_voice_human_presence')!;
+    expect(sig9.evidenceItems?.some((e) => e.label.includes('tiền ảo'))).toBe(true);
+    const cadenceMove = audit.protectiveMoves.find((m) =>
+      m.impactedSignals.includes('upload_velocity'),
+    );
+    expect(cadenceMove?.action).not.toMatch(/within a healthy creator range/i);
+    expect(cadenceMove?.action).toMatch(/could not be measured/i);
+  });
 });

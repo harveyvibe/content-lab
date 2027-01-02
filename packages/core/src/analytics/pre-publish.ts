@@ -314,18 +314,24 @@ export function evaluatePrePublishFlightCheck(
     topicCategories: input.channel.topicCategories,
   });
   {
+    const hasScript = Boolean(
+      input.draftScript && input.draftScript.trim().length >= 20,
+    );
     const adRiskScore = clampRiskScore(100 - adSuitability.score);
-    const adMetric =
-      adSuitability.monetizationForecast === 'green_full_ads'
+    const adUnmeasuredTitleOnly = !hasScript && adRiskScore === 0;
+    const adMetric = adUnmeasuredTitleOnly
+      ? 'Title only (no script provided)'
+      : adSuitability.monetizationForecast === 'green_full_ads'
         ? 'Green (Full Ads)'
         : adSuitability.monetizationForecast === 'yellow_limited_ads'
           ? 'Yellow (Limited Ads Risk)'
           : 'Red (Policy Hold Risk)';
-    const firstFix =
-      adSuitability.flags[0]?.fixSuggestion ??
-      'Title and opening script appear clear of major Advertiser-Friendly triggers.';
+    const firstFix = adUnmeasuredTitleOnly
+      ? 'Add a draft script or opening 15 seconds to run the full Advertiser-Friendly scan.'
+      : adSuitability.flags[0]?.fixSuggestion ??
+        'Title and opening script appear clear of major Advertiser-Friendly triggers.';
 
-    if (adRiskScore >= 35) {
+    if (!adUnmeasuredTitleOnly && adRiskScore >= 35) {
       checklist.push(firstFix);
     }
 
@@ -334,12 +340,15 @@ export function evaluatePrePublishFlightCheck(
       name: 'Advertiser-Friendly & First-15s Check',
       status: riskStatusFromScore(adRiskScore),
       riskScore: adRiskScore,
-      weight: 16,
+      weight: hasScript ? 16 : 8,
       metricValue: adMetric,
       evidence: adSuitability.summary,
       recommendation: firstFix,
-      dataQuality:
-        adSuitability.confidence === 'verified' ? 'verified' : 'partial',
+      dataQuality: hasScript
+        ? 'verified'
+        : adUnmeasuredTitleOnly
+          ? 'insufficient'
+          : 'partial',
     });
   }
 

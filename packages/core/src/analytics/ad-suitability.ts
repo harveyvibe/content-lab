@@ -130,7 +130,13 @@ export function evaluateAdSuitabilityRisk(
 
   const combinedContext = `${title} ${description} ${first15sText} ${bodyText.slice(0, 2000)}`;
   const hasEducationalContext = EDUCATIONAL_CONTEXT_REGEX.test(combinedContext);
-  const hasTransformativeContext = TRANSFORMATIVE_CUE_REGEX.test(combinedContext);
+  const transformativeContext = combinedContext.replace(
+    /(?<![\p{L}\p{N}])no\s+commentary(?![\p{L}\p{N}])/giu,
+    ' ',
+  );
+  const hasTransformativeContext = TRANSFORMATIVE_CUE_REGEX.test(
+    transformativeContext,
+  );
   const hasYmylTopicCategory = (input.topicCategories ?? []).some((cat) =>
     YMYL_TOPIC_CATEGORY_REGEX.test(cat),
   );
@@ -279,9 +285,10 @@ export function evaluateAdSuitabilityRisk(
     });
   }
 
-  // 5. Copyright / untransformed reused content cues
+  // 5. Copyright / untransformed reused content cues (title only to avoid
+  // false positives on description anti-piracy notices or "watch full episode" links)
   for (const p of COPYRIGHT_REUSED_PATTERNS) {
-    const m = p.regex.exec(`${title} ${description.slice(0, 600)}`);
+    const m = p.regex.exec(title);
     if (m) {
       const severity: AdSuitabilityFlag['severity'] = hasTransformativeContext
         ? 'low'
@@ -290,9 +297,9 @@ export function evaluateAdSuitabilityRisk(
       flags.push({
         category: 'copyright_reused',
         severity,
-        location: p.regex.test(title) ? 'title' : 'description',
+        location: 'title',
         matchedPhrase: m[0],
-        excerpt: excerptAround(title || description, m.index),
+        excerpt: excerptAround(title, m.index),
         fixSuggestion: hasTransformativeContext
           ? 'Keep transformative narration front-and-center and verify third-party clip permissions/length.'
           : 'Avoid raw full episodes, reuploads, or clip compilations without original commentary/editing; add clear educational critique.',

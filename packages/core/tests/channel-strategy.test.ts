@@ -221,6 +221,32 @@ describe('analytics/studio-csv', () => {
     expect(analysis.rows[1]?.ctrPct).toBeCloseTo(6.8, 2);
     expect(analysis.medianCtrPct).toBeCloseTo(5.66, 2);
   });
+
+  it('classifies borderline below-median CTR with strong AVP as packaging_bottleneck and infers dot-decimal format from cells', () => {
+    const borderlineCsv = [
+      'Content,Video title,Views,Impressions,Impressions click-through rate (%),Average percentage viewed (%)',
+      'vidBorder01,Borderline Packaging,50000,100000,4.8,70.0',
+      'vidBorder02,Middle Video,30000,80000,5.0,40.0',
+      'vidBorder03,Weak Retention High CTR,40000,90000,6.2,30.0',
+    ].join('\n');
+    const borderRes = analyzeYouTubeStudioCsv(borderlineCsv);
+    expect(borderRes.medianCtrPct).toBe(5);
+    expect(borderRes.rows.find((r) => r.videoId === 'vidBorder01')?.quadrant).toBe(
+      'packaging_bottleneck',
+    );
+    expect(borderRes.rows.find((r) => r.videoId === 'vidBorder03')?.quadrant).toBe(
+      'retention_bottleneck',
+    );
+
+    const localizedDotCsv = [
+      'Nội dung,Tiêu đề video,Lượt xem,Thời gian xem (giờ),Số lượt hiển thị,Tỷ lệ nhấp của số lượt hiển thị (%),Tỷ lệ phần trăm đã xem trung bình (%)',
+      'vidDot00001,Dot Video A,10000,12.345,50000,4.52,51.2',
+      'vidDot00002,Dot Video B,8000,8.200,40000,5.10,44.0',
+    ].join('\n');
+    const dotRes = analyzeYouTubeStudioCsv(localizedDotCsv);
+    expect(dotRes.rows[0]?.watchTimeHours).toBeCloseTo(12.35, 2);
+    expect(dotRes.rows[0]?.ctrPct).toBeCloseTo(4.52, 2);
+  });
 });
 
 describe('analytics/outlier undated fix, seo modernization & prompt extraIntel', () => {

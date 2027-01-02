@@ -194,17 +194,20 @@ export function analyzeYouTubeStudioCsv(csvText: string): StudioCsvAnalysis {
   }
 
   const headers = grid[0]!.map(normalizeHeader);
-  const hasLocalizedDecimalHeader = headers.some((h) =>
-    /tỷ lệ|lượt xem|thời gian|porcentaje|vistas|taux|vues|klickrate|aufrufe/.test(
-      h,
-    ),
-  );
-  const hasCommaDecimalCell = grid
-    .slice(1)
-    .some((row) =>
-      row.some((cell) => /^-?\d+(?:\.\d{3})*,\d{1,2}%?$/.test(cell.trim())),
-    );
-  const preferCommaDecimal = hasLocalizedDecimalHeader || hasCommaDecimalCell;
+  let commaDecimalCount = 0;
+  let dotDecimalCount = 0;
+  for (const row of grid.slice(1)) {
+    for (const rawCell of row) {
+      const cell = rawCell.trim().replace(/[%\s\u00A0]/g, '');
+      if (/^-?\d+(?:\.\d{3})*,\d{1,2}$/.test(cell)) {
+        commaDecimalCount += 1;
+      } else if (/^-?\d+(?:,\d{3})*\.\d{1,2}$/.test(cell)) {
+        dotDecimalCount += 1;
+      }
+    }
+  }
+  const preferCommaDecimal =
+    commaDecimalCount > 0 && commaDecimalCount >= dotDecimalCount;
 
   const colContent = findColumnIndex(headers, [
     /^content$/,
@@ -432,20 +435,16 @@ export function analyzeYouTubeStudioCsv(csvText: string): StudioCsvAnalysis {
 
   const rows: StudioCsvVideoRow[] = parsedRows.map((row) => {
     let strongRetention: boolean;
-    let weakRetention: boolean;
     let retentionDesc: string;
 
     if (row.avgViewPct !== null && medianAvpPct !== null) {
       strongRetention = row.avgViewPct >= medianAvpPct;
-      weakRetention = row.avgViewPct < medianAvpPct * 0.9;
       retentionDesc = `${row.avgViewPct}% AVP vs ${medianAvpPct}% median`;
     } else if (row.avgViewDurationSec !== null && medianAvdSec !== null) {
       strongRetention = row.avgViewDurationSec >= medianAvdSec;
-      weakRetention = row.avgViewDurationSec < medianAvdSec * 0.9;
       retentionDesc = `${row.avgViewDurationSec}s AVD vs ${medianAvdSec}s median`;
     } else {
       strongRetention = row.views >= medianViews;
-      weakRetention = row.views < medianViews * 0.9;
       retentionDesc = `${formatCompactNumber(row.views)} views vs ${formatCompactNumber(medianViews)} median`;
     }
 
@@ -455,21 +454,18 @@ export function analyzeYouTubeStudioCsv(csvText: string): StudioCsvAnalysis {
     if (row.ctrPct === null || medianCtrPct === null) {
       quadrant = 'ctr_unavailable';
       diagnosis = `CTR data missing — enable the "Impressions click-through rate (%)" column in YouTube Studio Advanced Mode and re-export to diagnose packaging vs retention (${retentionDesc}).`;
-    } else if (row.ctrPct < medianCtrPct * 0.9 && strongRetention) {
-      quadrant = 'packaging_bottleneck';
-      diagnosis = `Strong retention (${retentionDesc}) but weak click packaging (${row.ctrPct}% CTR vs ${medianCtrPct}% median) — test a new title/thumbnail first!`;
-    } else if (row.ctrPct >= medianCtrPct && weakRetention) {
-      quadrant = 'retention_bottleneck';
-      diagnosis = `Great click appeal (${row.ctrPct}% CTR vs ${medianCtrPct}% median) but viewers drop early (${retentionDesc}) — tighten first 30s hook & pacing!`;
-    } else if (
-      row.ctrPct >= medianCtrPct &&
-      (strongRetention || row.views >= medianViews)
-    ) {
+    } else if (row.ctrPct >= medianCtrPct && strongRetention) {
       quadrant = 'breakout_winner';
-      diagnosis = `Breakout winner: beats channel median CTR (${row.ctrPct}%) with strong viewer satisfaction (${retentionDesc}) — model future packaging and structure after this upload.`;
+      diagnosis = `Breakout winner: beats channel median CTR (${row.ctrPct}% vs ${medianCtrPct}% median) with strong viewer satisfaction (${retentionDesc}) — model future packaging and structure after this upload.`;
+    } else if (row.ctrPct < medianCtrPct && strongRetention) {
+      quadrant = 'packaging_bottleneck';
+      diagnosis = `Strong retention (${retentionDesc}) but below-median click packaging (${row.ctrPct}% CTR vs ${medianCtrPct}% median) — test a new title/thumbnail first!`;
+    } else if (row.ctrPct >= medianCtrPct && !strongRetention) {
+      quadrant = 'retention_bottleneck';
+      diagnosis = `Strong click appeal (${row.ctrPct}% CTR vs ${medianCtrPct}% median) but below-median retention (${retentionDesc}) — tighten first 30s hook & pacing!`;
     } else {
       quadrant = 'needs_rethink';
-      diagnosis = `Below channel medians on both packaging (${row.ctrPct}% CTR) and retention (${retentionDesc}) — rethink core topic demand before re-testing.`;
+      diagnosis = `Below channel medians on both packaging (${row.ctrPct}% CTR vs ${medianCtrPct}% median) and retention (${retentionDesc}) — rethink core topic demand before re-testing.`;
     }
 
     return {

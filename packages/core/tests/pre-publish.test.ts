@@ -382,12 +382,15 @@ describe('analytics/pre-publish & YPP Shield Pro persistence', () => {
     });
     const thumbCheck = titleOnly.checks.find((c) => c.id === 'thumbnail_similarity')!;
     const scriptCheck = titleOnly.checks.find((c) => c.id === 'script_originality')!;
+    const titleAdCheck = titleOnly.checks.find((c) => c.id === 'ad_suitability')!;
     expect(thumbCheck.dataQuality).toBe('insufficient');
     expect(thumbCheck.riskScore).toBe(0);
     expect(scriptCheck.dataQuality).toBe('insufficient');
     expect(scriptCheck.riskScore).toBe(0);
+    expect(titleAdCheck.dataQuality).toBe('insufficient');
+    expect(titleAdCheck.riskScore).toBe(0);
     expect(titleOnly.checks).toHaveLength(6);
-    expect(titleOnly.coverageSummary).toContain('4/6');
+    expect(titleOnly.coverageSummary).toContain('3/6');
     expect(titleOnly.verdict).toBe('clear_for_takeoff');
 
     const profaneDraft = evaluatePrePublishFlightCheck({
