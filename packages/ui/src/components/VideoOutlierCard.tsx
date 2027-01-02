@@ -189,22 +189,23 @@ export function VideoOutlierCard({
                 }}
               />
             </div>
-            <div className="mt-2 flex items-center justify-between text-[11px] tabular-nums text-cl-ink-secondary">
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px] tabular-nums text-cl-ink-secondary">
               <span className="inline-flex items-center gap-1">
                 <TrendingUp className="h-3 w-3 text-cl-success" aria-hidden="true" />
                 {formatCompactNumber(outlier.viewsPerHour)} VPH
               </span>
-              {outlier.viewsToSubsRatio !== null &&
-              outlier.viewsToSubsRatio !== undefined &&
-              outlier.viewsToSubsRatio >= 1 ? (
-                <span className="font-semibold text-cl-accent-ink">
-                  {outlier.viewsToSubsRatio.toFixed(1)}× subs
-                </span>
-              ) : (
+              <span className="inline-flex items-center gap-1">
                 <span>
                   {formatRelativeAge(video.publishedAt, video.publishedText)}
                 </span>
-              )}
+                {outlier.viewsToSubsRatio !== null &&
+                  outlier.viewsToSubsRatio !== undefined &&
+                  outlier.viewsToSubsRatio >= 1 && (
+                    <span className="font-semibold text-cl-accent-ink">
+                      · {outlier.viewsToSubsRatio.toFixed(1)}× subs
+                    </span>
+                  )}
+              </span>
               <span className="rounded border border-cl-border bg-cl-surface px-1.5 py-0.5 text-[10px] font-semibold text-cl-ink-secondary">
                 SEO {seoAudit.grade}
               </span>

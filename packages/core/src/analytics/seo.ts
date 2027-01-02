@@ -25,7 +25,7 @@ export function scoreVideoPackagingSeo(
   // 2. Title curiosity / specificity signals
   const trimmedTitle = video.title.trim();
   const hasSpecificity =
-    /\d+|\?|\b(?:how|why|what|secret|mistake|stop|vs|tested|built|guide|review|tại sao|cách|đừng|sai lầm|thử)\b/i.test(
+    /\d+|\?|(?<![\p{L}\p{N}])(?:how|why|what|secret|mistake|stop|vs|tested|built|guide|review|tại sao|cách|đừng|sai lầm|thử|probé)(?![\p{L}\p{N}])/iu.test(
       trimmedTitle,
     );
   items.push({
@@ -42,11 +42,11 @@ export function scoreVideoPackagingSeo(
   // 3. Front-Loaded Mobile Title Hook (first 45 chars before mobile truncation)
   const first45 = trimmedTitle.slice(0, 45);
   const startsWithBoilerplate =
-    /^(?:ep\.?|episode|part|pt\.?|vlog|update|video|tập|phần)\s*#?\d*\s*[:\-|]/i.test(
+    /^(?:ep\.?|episode|part|pt\.?|vlog|update|video|tập|phần)\s*#?\d*\s*[:\-|]/iu.test(
       first45,
     );
   const frontHasTrigger =
-    /\d+|\?|\b(?:how|why|what|secret|mistake|stop|never|vs\.?|tested|built|tried|guide|review|worst|best|truth|fix|free|fast|inside|tại sao|cách|đừng|sai lầm|thử|so sánh)\b/i.test(
+    /\d+|\?|(?<![\p{L}\p{N}])(?:how|why|what|secret|mistake|stop|never|vs\.?|tested|built|tried|guide|review|worst|best|truth|fix|free|fast|inside|tại sao|cách|đừng|sai lầm|thử|so sánh|probé)(?![\p{L}\p{N}])/iu.test(
       first45,
     );
   const frontLoadedPassed =

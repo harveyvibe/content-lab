@@ -673,4 +673,52 @@ describe('analytics/demonetization & thumbnail-similarity', () => {
     expect(sig9.evidenceItems?.some((e) => e.label.includes('YouTube API'))).toBe(true);
     expect(sig9.evidenceItems?.some((e) => e.label.includes('API topic: Finance'))).toBe(true);
   });
+
+  it('returns null shortsViews90d when undated Shorts exist alongside dated long-form videos', () => {
+    const now = new Date('2026-12-16T12:00:00.000Z');
+    const channel: ChannelSummary = {
+      id: 'UCundatedshorts000000001',
+      handle: '@ShortsUndated',
+      title: 'Shorts Undated Channel',
+      description: 'Mixed uploads',
+      avatarUrl: 'https://example.com/a.jpg',
+      bannerUrl: 'https://example.com/b.jpg',
+      subscriberCount: 5_000,
+      totalViews: 500_000,
+      videoCount: 20,
+      country: 'US',
+      medianViewsLong: 10_000,
+      medianViewsShort: 40_000,
+      medianVphLong: 100,
+      fetchedAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    };
+    const datedLong = makeVideo('longdated01', 'Complete Setup Guide', 720, 5);
+    const undatedShort: VideoRecord = {
+      ...makeVideo('shortund001', 'Quick Tip #shorts', 35, 1),
+      isShort: true,
+      publishedAt: null,
+      publishedText: null,
+      viewCount: 150_000,
+    };
+
+    const audit = evaluateDemonetizationRisk({
+      channel,
+      videos: [datedLong, undatedShort],
+      thumbnailAnalysis: {
+        avgSimilarity: null,
+        maxPairSimilarity: null,
+        highSimilarityPairsCount: 0,
+        comparedCount: 0,
+        sampledCount: 0,
+        topSimilarPairs: [],
+      },
+      transcripts: [],
+      now,
+    });
+
+    expect(audit.yppEligibility?.tier1.shortsViews90d).toBeNull();
+    expect(audit.yppEligibility?.tier2.shortsViews90d).toBeNull();
+    expect(audit.yppEligibility?.exclusionsNote).toMatch(/sampled lower bound/i);
+  });
 });

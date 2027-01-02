@@ -1,5 +1,9 @@
 import jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
+import {
+  runAiCompletionWithVisionFallback,
+  supportsVisionModel,
+} from '../src/ai/providers.js';
 import { evaluateAdSuitabilityRisk } from '../src/analytics/ad-suitability.js';
 import { composeRgbaThumbnailGrid } from '../src/analytics/thumbnail-grid.js';
 
@@ -122,5 +126,64 @@ describe('analytics/ad-suitability & thumbnail-grid', () => {
       78,
     );
     expect(encoded.data.byteLength).toBeGreaterThan(500);
+  });
+
+  it('skips contact-sheet images on text-only models and retries with hasVisualGrid=false when vision fails', async () => {
+    expect(supportsVisionModel('ollama', 'llama3.2')).toBe(false);
+    expect(supportsVisionModel('ollama', 'llama3.2-vision')).toBe(true);
+    expect(supportsVisionModel('custom', 'my-text-model')).toBe(false);
+    expect(supportsVisionModel('gemini', 'gemini-2.5-flash')).toBe(true);
+    expect(supportsVisionModel('openai', 'gpt-4o-mini')).toBe(true);
+    expect(supportsVisionModel('openai', 'o1-mini')).toBe(false);
+    expect(supportsVisionModel('anthropic', 'claude-3-7-sonnet-latest')).toBe(true);
+
+    // Text-only model never receives an image and gets hasVisualGrid=false
+    const textOnlyFlags: boolean[] = [];
+    const textOnlyRes = await runAiCompletionWithVisionFallback(
+      { provider: 'ollama', model: 'llama3.2' },
+      {
+        imageBase64: 'ZmFrZQ==',
+        imageMimeType: 'image/jpeg',
+        buildPrompts: (hasVisualGrid) => {
+          textOnlyFlags.push(hasVisualGrid);
+          return { systemPrompt: 'sys', userPrompt: `grid=${hasVisualGrid}` };
+        },
+        completeFn: async (req) => {
+          expect(req.imageBase64).toBeUndefined();
+          return { text: '{"ok":true}', provider: req.provider, model: req.model };
+        },
+      },
+    );
+    expect(textOnlyRes.usedVisualGrid).toBe(false);
+    expect(textOnlyFlags).toEqual([false]);
+
+    // Vision-capable model whose endpoint rejects the image retries cleanly without it
+    const fallbackCalls: Array<{ hasImage: boolean; userPrompt: string }> = [];
+    const fallbackRes = await runAiCompletionWithVisionFallback(
+      { provider: 'openai', model: 'gpt-4o-mini', apiKey: 'test' },
+      {
+        imageBase64: 'ZmFrZQ==',
+        imageMimeType: 'image/jpeg',
+        buildPrompts: (hasVisualGrid) => ({
+          systemPrompt: 'sys',
+          userPrompt: `grid=${hasVisualGrid}`,
+        }),
+        completeFn: async (req) => {
+          fallbackCalls.push({
+            hasImage: Boolean(req.imageBase64),
+            userPrompt: req.userPrompt,
+          });
+          if (req.imageBase64) {
+            throw new Error('image_url unsupported by proxy');
+          }
+          return { text: '{"ok":true}', provider: req.provider, model: req.model };
+        },
+      },
+    );
+    expect(fallbackRes.usedVisualGrid).toBe(false);
+    expect(fallbackCalls).toEqual([
+      { hasImage: true, userPrompt: 'grid=true' },
+      { hasImage: false, userPrompt: 'grid=false' },
+    ]);
   });
 });

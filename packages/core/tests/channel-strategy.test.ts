@@ -122,6 +122,25 @@ describe('analytics/channel-strategy', () => {
     expect(report.momentumStatus).toBe('insufficient_data');
     expect(report.momentumDeltaPct).toBeNull();
   });
+
+  it('excludes fresh (<7d) uploads from momentum so steady channels are not flagged as declining', () => {
+    const now = new Date('2026-12-16T12:00:00.000Z');
+    const videos: EnrichedVideo[] = [
+      // Fresh uploads still ramping up (must be excluded from momentum)
+      makeEnriched('fresh1', 'Fresh Upload Hours Ago', 1_200, 0.06, 600, 0.2),
+      makeEnriched('fresh2', 'Fresh Upload Yesterday', 4_500, 0.22, 600, 1),
+      // 6 mature uploads with steady ~20k views
+      makeEnriched('m1', 'Mature Steady Video 1', 20_500, 1.02, 600, 10),
+      makeEnriched('m2', 'Mature Steady Video 2', 19_800, 0.99, 600, 17),
+      makeEnriched('m3', 'Mature Steady Video 3', 20_200, 1.01, 600, 24),
+      makeEnriched('m4', 'Mature Steady Video 4', 19_500, 0.98, 600, 31),
+      makeEnriched('m5', 'Mature Steady Video 5', 20_100, 1.0, 600, 38),
+      makeEnriched('m6', 'Mature Steady Video 6', 19_900, 0.99, 600, 45),
+    ];
+    const report = buildChannelStrategyReport(videos, now);
+    expect(report.momentumStatus).toBe('stable');
+    expect(Math.abs(report.momentumDeltaPct ?? 99)).toBeLessThan(10);
+  });
 });
 
 describe('analytics/studio-csv', () => {
@@ -168,6 +187,23 @@ describe('analytics/studio-csv', () => {
     ).toBe('How I Built a $300 Local AI Rig, Step by Step');
     expect(analysis.recommendations.length).toBeGreaterThanOrEqual(3);
     expect(analysis.recommendations.length).toBeLessThanOrEqual(5);
+  });
+
+  it('keeps CTR null and skips CTR quadrants when CTR column is missing', () => {
+    const csv = [
+      'Content,Video title,Views,Watch time (hours),Average percentage viewed (%)',
+      'vidNoCtr001,Alpha Video,10000,500,52.0',
+      'vidNoCtr002,Beta Video,6000,200,31.0',
+    ].join('\n');
+
+    const analysis = analyzeYouTubeStudioCsv(csv);
+    expect(analysis.medianCtrPct).toBeNull();
+    expect(analysis.rows.every((r) => r.ctrPct === null)).toBe(true);
+    expect(analysis.rows.every((r) => r.quadrant === 'ctr_unavailable')).toBe(true);
+    expect(analysis.breakoutWinners).toHaveLength(0);
+    expect(analysis.retentionBottlenecks).toHaveLength(0);
+    expect(analysis.packagingBottlenecks).toHaveLength(0);
+    expect(analysis.recommendations[0]).toMatch(/click-through rate/i);
   });
 });
 
@@ -311,5 +347,18 @@ describe('analytics/outlier undated fix, seo modernization & prompt extraIntel',
     expect(built.userPrompt).toContain('thermal benchmark table');
     expect(built.userPrompt).toContain('Does this run Whisper + Llama 3');
     expect(built.userPrompt).toContain('Why Local LLM Agents Beat Cloud APIs');
+  });
+
+  it('matches Vietnamese accented hook words using Unicode boundaries in SEO scoring', () => {
+    const res = scoreVideoPackagingSeo({
+      title: 'Đừng mua iPhone lúc này nếu bạn chưa biết điều này',
+      description: 'Chi tiết so sánh và trải nghiệm thực tế.',
+      tags: [],
+      viewCount: 10_000,
+      likeCount: 400,
+      commentCount: 30,
+    });
+    expect(res.items.find((i) => i.id === 'title_hook')?.passed).toBe(true);
+    expect(res.items.find((i) => i.id === 'front_loaded_hook')?.passed).toBe(true);
   });
 });

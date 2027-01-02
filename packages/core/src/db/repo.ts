@@ -196,8 +196,9 @@ export async function purgeExpiredCache(): Promise<void> {
 }
 
 /**
- * Purges public YouTube metadata older than `maxAgeDays` (default 28 days) to
- * comply with YouTube API Services Developer Policies Section III.E.4 (30-day rule).
+ * Caller-invoked helper to purge expired cache entries and cached YouTube
+ * metadata rows (`videos`, `channels`, and `video_snapshots`) older than
+ * `maxAgeDays` (default 28 days). Not scheduled automatically by @content-lab/core.
  */
 export async function purgeStaleYouTubeData(
   maxAgeDays = 28,
@@ -212,6 +213,7 @@ export async function purgeStaleYouTubeData(
   ).toISOString();
 
   await db.delete(cacheEntries).where(lt(cacheEntries.expiresAt, Date.now()));
+  await db.delete(videoSnapshots).where(lt(videoSnapshots.capturedAt, cutoffIso));
   await db.delete(videos).where(lt(videos.updatedAt, cutoffIso));
   await db.delete(channels).where(lt(channels.updatedAt, cutoffIso));
   return { expiredCacheDeleted: true, cutoffIso };

@@ -16,6 +16,7 @@ import {
   listRecentPackagingChanges,
   listSavedOutliers,
   listWatchlistChannels,
+  purgeStaleYouTubeData,
   removePortfolioChannel,
   removeSavedOutlier,
   removeWatchlistChannel,
@@ -419,6 +420,105 @@ describe('db/repo', () => {
       process.env.CONTENT_LAB_DB_PATH = tempDbPath;
       resetDbForTesting();
       await ensureDbReady();
+    }
+  });
+
+  it('purgeStaleYouTubeData removes stale channels, videos, snapshots, and expired cache while keeping fresh rows', async () => {
+    const oldIso = new Date(Date.now() - 40 * 86_400_000).toISOString();
+    const freshIso = new Date().toISOString();
+
+    await upsertChannel({
+      id: 'UCstale00000000000000001',
+      handle: '@stale',
+      title: 'Stale Channel',
+      description: null,
+      avatarUrl: null,
+      bannerUrl: null,
+      subscriberCount: 100,
+      totalViews: 1_000,
+      videoCount: 1,
+      country: 'US',
+      medianViewsLong: 100,
+      medianViewsShort: null,
+      medianVphLong: 1,
+      fetchedAt: oldIso,
+      updatedAt: oldIso,
+    });
+    await upsertVideosAndSnapshots([
+      {
+        id: 'vidstale001',
+        channelId: 'UCstale00000000000000001',
+        title: 'Stale Video',
+        description: null,
+        thumbnailUrl: 'https://i.ytimg.com/vi/vidstale001/hqdefault.jpg',
+        publishedAt: oldIso,
+        publishedText: '40d ago',
+        durationSeconds: 300,
+        isShort: false,
+        viewCount: 500,
+        likeCount: 10,
+        commentCount: 1,
+        tags: [],
+        source: 'innertube',
+        fetchedAt: oldIso,
+        updatedAt: oldIso,
+      },
+      {
+        id: 'vidfresh001',
+        channelId: 'UCchan000000000000000001',
+        title: 'Fresh Video',
+        description: null,
+        thumbnailUrl: 'https://i.ytimg.com/vi/vidfresh001/hqdefault.jpg',
+        publishedAt: freshIso,
+        publishedText: 'today',
+        durationSeconds: 300,
+        isShort: false,
+        viewCount: 900,
+        likeCount: 20,
+        commentCount: 2,
+        tags: [],
+        source: 'innertube',
+        fetchedAt: freshIso,
+        updatedAt: freshIso,
+      },
+    ]);
+
+    const client = createClient({ url: `file:${tempDbPath}` });
+    try {
+      await client.execute({
+        sql: 'UPDATE video_snapshots SET captured_at = ? WHERE video_id = ?;',
+        args: [oldIso, 'vidstale001'],
+      });
+      await client.execute({
+        sql: 'UPDATE videos SET updated_at = ? WHERE id = ?;',
+        args: [oldIso, 'vidstale001'],
+      });
+      await client.execute({
+        sql: 'UPDATE channels SET updated_at = ? WHERE id = ?;',
+        args: [oldIso, 'UCstale00000000000000001'],
+      });
+
+      const res = await purgeStaleYouTubeData(28);
+      expect(res.expiredCacheDeleted).toBe(true);
+      expect(await getVideoSnapshots('vidstale001')).toHaveLength(0);
+      expect(await getVideoSnapshots('vidfresh001')).toHaveLength(1);
+      const staleVid = await client.execute({
+        sql: 'SELECT id FROM videos WHERE id = ?;',
+        args: ['vidstale001'],
+      });
+      const freshVid = await client.execute({
+        sql: 'SELECT id FROM videos WHERE id = ?;',
+        args: ['vidfresh001'],
+      });
+      const staleChan = await client.execute({
+        sql: 'SELECT id FROM channels WHERE id = ?;',
+        args: ['UCstale00000000000000001'],
+      });
+      expect(staleVid.rows).toHaveLength(0);
+      expect(freshVid.rows).toHaveLength(1);
+      expect(staleChan.rows).toHaveLength(0);
+    } finally {
+      client.close();
     }
   });
 });

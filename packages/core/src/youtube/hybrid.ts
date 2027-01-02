@@ -58,6 +58,8 @@ import {
   fetchThumbnailAsBase64,
   resolveAiConfig,
   runAiCompletion,
+  runAiCompletionWithVisionFallback,
+  supportsVisionModel,
 } from '../ai/providers.js';
 import {
   buildAiPromptForTask,
@@ -1383,34 +1385,39 @@ export class HybridYouTubeClient {
         ...(options.modelOverride ? { model: options.modelOverride } : {}),
         ...(options.baseUrlOverride ? { baseUrl: options.baseUrlOverride } : {}),
       });
-      const contactSheet =
-        options.includeThumbnails !== false
-          ? await buildThumbnailContactSheetBase64(analysisPool.slice(0, 9)).catch(
-              () => null,
-            )
-          : null;
+      const canAttachGrid =
+        options.includeThumbnails !== false &&
+        supportsVisionModel(aiConfig.provider, aiConfig.model);
+      const contactSheet = canAttachGrid
+        ? await buildThumbnailContactSheetBase64(analysisPool.slice(0, 9)).catch(
+            () => null,
+          )
+        : null;
       const openers = transcripts
         .filter((t) => t.transcript.available && t.transcript.fullText)
         .map((t) => t.transcript.fullText.slice(0, 320));
-      const built = buildDemonetizationAiPrompt(
-        audit,
-        analysisPool.map((v) => v.title),
-        openers,
-        { hasVisualGrid: Boolean(contactSheet) },
+      const { completion } = await runAiCompletionWithVisionFallback(
+        {
+          provider: aiConfig.provider,
+          model: aiConfig.model,
+          apiKey: aiConfig.apiKey,
+          baseUrl: aiConfig.baseUrl,
+          strictSsrf: options.strictSsrf,
+          allowLocalOllama: options.allowLocalOllama,
+          jsonMode: true,
+        },
+        {
+          imageBase64: contactSheet?.base64,
+          imageMimeType: contactSheet?.mimeType,
+          buildPrompts: (hasVisualGrid) =>
+            buildDemonetizationAiPrompt(
+              audit,
+              analysisPool.map((v) => v.title),
+              openers,
+              { hasVisualGrid },
+            ),
+        },
       );
-      const completion = await runAiCompletion({
-        provider: aiConfig.provider,
-        model: aiConfig.model,
-        apiKey: aiConfig.apiKey,
-        baseUrl: aiConfig.baseUrl,
-        strictSsrf: options.strictSsrf,
-        allowLocalOllama: options.allowLocalOllama,
-        systemPrompt: built.systemPrompt,
-        userPrompt: built.userPrompt,
-        imageBase64: contactSheet?.base64,
-        imageMimeType: contactSheet?.mimeType,
-        jsonMode: true,
-      });
       const parsed = parseStructuredAiResponse(completion.text);
       if ('reviewerPerspective' in parsed) {
         audit = attachDemonetizationAiReview(

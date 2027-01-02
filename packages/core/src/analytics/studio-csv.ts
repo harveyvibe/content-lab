@@ -137,7 +137,7 @@ export function analyzeYouTubeStudioCsv(csvText: string): StudioCsvAnalysis {
   if (grid.length < 2) {
     return {
       rowCount: 0,
-      medianCtrPct: 0,
+      medianCtrPct: null,
       medianAvpPct: null,
       medianViews: 0,
       totalImpressions: 0,
@@ -240,7 +240,7 @@ export function analyzeYouTubeStudioCsv(csvText: string): StudioCsvAnalysis {
     watchTimeHours: number;
     subscribersDelta: number;
     impressions: number;
-    ctrPct: number;
+    ctrPct: number | null;
     avgViewDurationSec: number | null;
     avgViewPct: number | null;
   }
@@ -277,10 +277,10 @@ export function analyzeYouTubeStudioCsv(csvText: string): StudioCsvAnalysis {
       0,
       Math.round(parseNumericCell(colImpressions >= 0 ? cells[colImpressions] : undefined) ?? 0),
     );
-    const ctrPct = roundTo(
-      Math.max(0, parseNumericCell(colCtr >= 0 ? cells[colCtr] : undefined) ?? 0),
-      2,
-    );
+    const rawCtr =
+      colCtr >= 0 ? parseNumericCell(cells[colCtr]) : null;
+    const ctrPct =
+      rawCtr !== null ? roundTo(Math.max(0, rawCtr), 2) : null;
     const avgViewDurationSec = parseDurationCellToSeconds(
       colAvd >= 0 ? cells[colAvd] : undefined,
     );
@@ -306,7 +306,7 @@ export function analyzeYouTubeStudioCsv(csvText: string): StudioCsvAnalysis {
   if (parsedRows.length === 0) {
     return {
       rowCount: 0,
-      medianCtrPct: 0,
+      medianCtrPct: null,
       medianAvpPct: null,
       medianViews: 0,
       totalImpressions: 0,
@@ -321,13 +321,16 @@ export function analyzeYouTubeStudioCsv(csvText: string): StudioCsvAnalysis {
     };
   }
 
-  const ctrSamples = parsedRows
-    .filter((r) => r.impressions > 0 || r.ctrPct > 0)
-    .map((r) => r.ctrPct);
-  const medianCtrPct = roundTo(
-    computeMedian(ctrSamples.length > 0 ? ctrSamples : parsedRows.map((r) => r.ctrPct)),
-    2,
-  );
+  const ctrActiveSamples = parsedRows
+    .filter((r) => r.ctrPct !== null && (r.impressions > 0 || r.ctrPct > 0))
+    .map((r) => r.ctrPct as number);
+  const allNonNullCtr = parsedRows
+    .map((r) => r.ctrPct)
+    .filter((v): v is number => v !== null);
+  const ctrSamples =
+    ctrActiveSamples.length > 0 ? ctrActiveSamples : allNonNullCtr;
+  const medianCtrPct =
+    ctrSamples.length > 0 ? roundTo(computeMedian(ctrSamples), 2) : null;
 
   const avpSamples = parsedRows
     .map((r) => r.avgViewPct)
@@ -372,7 +375,10 @@ export function analyzeYouTubeStudioCsv(csvText: string): StudioCsvAnalysis {
     let quadrant: StudioCsvVideoRow['quadrant'];
     let diagnosis: string;
 
-    if (row.ctrPct < medianCtrPct * 0.9 && strongRetention) {
+    if (row.ctrPct === null || medianCtrPct === null) {
+      quadrant = 'ctr_unavailable';
+      diagnosis = `CTR data missing — enable the "Impressions click-through rate (%)" column in YouTube Studio Advanced Mode and re-export to diagnose packaging vs retention (${retentionDesc}).`;
+    } else if (row.ctrPct < medianCtrPct * 0.9 && strongRetention) {
       quadrant = 'packaging_bottleneck';
       diagnosis = `Strong retention (${retentionDesc}) but weak click packaging (${row.ctrPct}% CTR vs ${medianCtrPct}% median) — test a new title/thumbnail first!`;
     } else if (row.ctrPct >= medianCtrPct && weakRetention) {
@@ -408,15 +414,26 @@ export function analyzeYouTubeStudioCsv(csvText: string): StudioCsvAnalysis {
 
   const retentionBottlenecks = rows
     .filter((r) => r.quadrant === 'retention_bottleneck')
-    .sort((a, b) => b.ctrPct - a.ctrPct || b.impressions - a.impressions)
+    .sort(
+      (a, b) =>
+        (b.ctrPct ?? -1) - (a.ctrPct ?? -1) || b.impressions - a.impressions,
+    )
     .slice(0, 10);
 
   const breakoutWinners = rows
     .filter((r) => r.quadrant === 'breakout_winner')
-    .sort((a, b) => b.views - a.views || b.ctrPct - a.ctrPct)
+    .sort(
+      (a, b) => b.views - a.views || (b.ctrPct ?? -1) - (a.ctrPct ?? -1),
+    )
     .slice(0, 10);
 
   const recommendations: string[] = [];
+
+  if (medianCtrPct === null) {
+    recommendations.push(
+      'CTR-based quadrant classification was skipped because the CSV has no Impressions click-through rate (%) values. Turn on that column in YouTube Studio Advanced Mode and re-export.',
+    );
+  }
 
   if (packagingBottlenecks.length > 0) {
     const topPkg = packagingBottlenecks[0]!;
@@ -440,7 +457,7 @@ export function analyzeYouTubeStudioCsv(csvText: string): StudioCsvAnalysis {
   }
 
   recommendations.push(
-    `Channel Studio benchmark across ${rows.length} uploads: ${medianCtrPct}% median CTR${medianAvpPct !== null ? `, ${medianAvpPct}% median AVP` : ''}, ${formatCompactNumber(medianViews)} median views, and ${totalWatchTimeHours.toLocaleString('en-US')} total watch hours.`,
+    `Channel Studio benchmark across ${rows.length} uploads: ${medianCtrPct !== null ? `${medianCtrPct}% median CTR` : 'CTR unavailable'}${medianAvpPct !== null ? `, ${medianAvpPct}% median AVP` : ''}, ${formatCompactNumber(medianViews)} median views, and ${totalWatchTimeHours.toLocaleString('en-US')} total watch hours.`,
   );
 
   const needsRethinkCount = rows.filter(

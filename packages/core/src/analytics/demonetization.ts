@@ -288,38 +288,42 @@ function extractBigrams(words: string[]): Set<string> {
 function classifyTitleArchetype(title: string): string {
   const t = title.toLowerCase();
   if (
-    /^\d+|top \d+|\b\d+\s*(?:ways|tips|mistakes|reasons|things|facts|steps|rules|tools|cách|mẹo|sai lầm|lý do|điều|bước|bí quyết|loại|thứ)\b/i.test(
+    /^\d+|top \d+|(?<![\p{L}\p{N}])\d+\s*(?:ways|tips|mistakes|reasons|things|facts|steps|rules|tools|cách|mẹo|sai lầm|lý do|điều|bước|bí quyết|loại|thứ)(?![\p{L}\p{N}])/iu.test(
       t,
     )
   ) {
     return 'listicle';
   }
-  if (/\b(?:vs\.?|versus|compared|so sánh|đối đầu|hay là|nên chọn)\b/i.test(t)) {
+  if (
+    /(?<![\p{L}\p{N}])(?:vs\.?|versus|compared|so sánh|đối đầu|hay là|nên chọn)(?![\p{L}\p{N}])/iu.test(
+      t,
+    )
+  ) {
     return 'comparison';
   }
   if (
-    /\b(?:how to|tutorial|guide|step by step|walkthrough|hướng dẫn|cách làm|cách|tự làm|bí quyết|mẹo|làm sao|cómo|comment|wie man)\b/i.test(
+    /(?<![\p{L}\p{N}])(?:how to|tutorial|guide|step by step|walkthrough|hướng dẫn|cách làm|cách|tự làm|bí quyết|mẹo|làm sao|cómo|comment|wie man)(?![\p{L}\p{N}])/iu.test(
       t,
     )
   ) {
     return 'howto';
   }
   if (
-    /\b(?:i tried|i built|i tested|i spent|i survived|i quit|my |tôi đã|mình đã|thử thách|trải nghiệm|đập hộp|trên tay|review|đánh giá|probé|j'ai testé)\b/i.test(
+    /(?<![\p{L}\p{N}])(?:i tried|i built|i tested|i spent|i survived|i quit|my |tôi đã|mình đã|thử thách|trải nghiệm|đập hộp|trên tay|review|đánh giá|probé|j'ai testé)(?![\p{L}\p{N}])/iu.test(
       t,
     )
   ) {
     return 'experiment';
   }
   if (
-    /\b(?:inside|behind|history of|breakdown|explained|case study|giải mã|phân tích|câu chuyện|hành trình|bên trong|lịch sử)\b/i.test(
+    /(?<![\p{L}\p{N}])(?:inside|behind|history of|breakdown|explained|case study|giải mã|phân tích|câu chuyện|hành trình|bên trong|lịch sử)(?![\p{L}\p{N}])/iu.test(
       t,
     )
   ) {
     return 'case_study';
   }
   if (
-    /\b(?:why|secret|truth|exposed|stop|mistake|ended|dead|tại sao|vì sao|sự thật|bóc phốt|đừng|sai lầm|cảnh báo|ngừng|bí mật|por qué|pourquoi|warum)\b|[?？]/i.test(
+    /(?<![\p{L}\p{N}])(?:why|secret|truth|exposed|stop|mistake|ended|dead|tại sao|vì sao|sự thật|bóc phốt|đừng|sai lầm|cảnh báo|ngừng|bí mật|por qué|pourquoi|warum)(?![\p{L}\p{N}])|[?？]/iu.test(
       t,
     )
   ) {
@@ -429,13 +433,16 @@ function computeYppEligibility(
   let datedCount = 0;
   let datedShortsViews90d = 0;
   let datedShortsCount90d = 0;
+  let hasUndatedShorts = false;
 
   for (const v of videos) {
-    if (!v.publishedAt) continue;
-    const ts = Date.parse(v.publishedAt);
-    if (Number.isNaN(ts)) continue;
+    const parsedTs = v.publishedAt ? Date.parse(v.publishedAt) : Number.NaN;
+    if (Number.isNaN(parsedTs)) {
+      if (v.isShort) hasUndatedShorts = true;
+      continue;
+    }
     datedCount += 1;
-    if (ts >= ninetyDaysAgoMs && ts <= nowMs + 86_400_000) {
+    if (parsedTs >= ninetyDaysAgoMs && parsedTs <= nowMs + 86_400_000) {
       uploadsLast90Days += 1;
       if (v.isShort) {
         datedShortsViews90d += Math.max(0, v.viewCount);
@@ -447,9 +454,11 @@ function computeYppEligibility(
   const shortsViews90d =
     datedShortsCount90d > 0
       ? datedShortsViews90d
-      : datedCount > 0
-        ? 0
-        : null;
+      : hasUndatedShorts
+        ? null
+        : datedCount > 0
+          ? 0
+          : null;
 
   const makeTier = (
     tier: YppEligibilityTierProgress['tier'],
@@ -512,7 +521,7 @@ function computeYppEligibility(
       10_000_000,
     ),
     exclusionsNote:
-      'Valid public watch hours exclude Shorts feed views, private/unlisted/deleted videos, paid ad campaigns (Google Ads), unarchived livestreams, and Stories. Connect YouTube Analytics or check YouTube Studio Earn for verified 365-day watch hours.',
+      'Valid public watch hours exclude Shorts feed views, private/unlisted/deleted videos, paid ad campaigns (Google Ads), unarchived livestreams, and Stories. Public 90-day Shorts views reflect a sampled lower bound from fetched uploads only — connect YouTube Analytics or check YouTube Studio Earn for exact 365-day watch hours and Shorts views.',
     policyFrameworkNote:
       'Assessed alongside YouTube Partner Program (YPP) Monetization Policies, including the July 2025 Inauthentic Content & Reused Content enforcement update.',
   };

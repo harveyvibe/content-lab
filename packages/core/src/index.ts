@@ -215,6 +215,8 @@ export {
   fetchThumbnailAsBase64,
   resolveAiConfig,
   runAiCompletion,
+  runAiCompletionWithVisionFallback,
+  supportsVisionModel,
   testAiProvider,
   type AiCompletionRequest,
   type AiCompletionResponse,

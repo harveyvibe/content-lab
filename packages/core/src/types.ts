@@ -201,20 +201,21 @@ export interface StudioCsvVideoRow {
   watchTimeHours: number;
   subscribersDelta: number;
   impressions: number;
-  ctrPct: number;
+  ctrPct: number | null;
   avgViewDurationSec: number | null;
   avgViewPct: number | null;
   quadrant:
     | 'breakout_winner'
     | 'packaging_bottleneck'
     | 'retention_bottleneck'
-    | 'needs_rethink';
+    | 'needs_rethink'
+    | 'ctr_unavailable';
   diagnosis: string;
 }
 
 export interface StudioCsvAnalysis {
   rowCount: number;
-  medianCtrPct: number;
+  medianCtrPct: number | null;
   medianAvpPct: number | null;
   medianViews: number;
   totalImpressions: number;

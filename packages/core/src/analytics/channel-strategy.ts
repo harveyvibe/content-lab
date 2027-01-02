@@ -5,7 +5,7 @@ import type {
   TopicClusterInsight,
 } from '../types.js';
 import { formatCompactNumber } from '../format.js';
-import { computeMedian, roundTo } from './outlier.js';
+import { computeMedian, hasReliablePublishDate, roundTo } from './outlier.js';
 
 const STRATEGY_STOPWORDS = new Set([
   'the',
@@ -163,13 +163,21 @@ export function buildChannelStrategyReport(
   const longVideos = ordered.filter((v) => !v.video.isShort);
   const shortVideos = ordered.filter((v) => v.video.isShort);
 
-  // 1. Momentum Trend (newest ~33% long-form vs older ~67%)
-  const momentumPool =
+  // 1. Momentum Trend (newest ~33% vs older ~67% of mature >=7d uploads to avoid recency bias)
+  const rawMomentumPool =
     longVideos.length >= 6
       ? longVideos
       : longVideos.length === 0 && shortVideos.length >= 6
         ? shortVideos
         : [];
+  const sevenDaysMs = 7 * 86_400_000;
+  const momentumPool = rawMomentumPool.filter((v) => {
+    if (!hasReliablePublishDate(v.video, now) || !v.video.publishedAt) {
+      return false;
+    }
+    const ts = Date.parse(v.video.publishedAt);
+    return Number.isFinite(ts) && now.getTime() - ts >= sevenDaysMs;
+  });
 
   let momentumStatus: ChannelStrategyReport['momentumStatus'] =
     'insufficient_data';
@@ -418,11 +426,11 @@ export function buildChannelStrategyReport(
   ) {
     const sign = momentumDeltaPct > 0 ? '+' : '';
     executiveBullets.push(
-      `Momentum is ${momentumStatus.toUpperCase()} (${sign}${momentumDeltaPct}%): recent uploads average ${formatCompactNumber(recentMedianViews)} median views vs ${formatCompactNumber(olderMedianViews)} across older uploads.`,
+      `Momentum is ${momentumStatus.toUpperCase()} (${sign}${momentumDeltaPct}%): recent mature uploads (≥7d old) average ${formatCompactNumber(recentMedianViews)} median views vs ${formatCompactNumber(olderMedianViews)} across older uploads.`,
     );
   } else {
     executiveBullets.push(
-      `Need at least 6 long-form uploads for a reliable momentum split (currently tracking ${longCount} long-form and ${shortCount} Shorts).`,
+      `Need at least 6 mature (≥7d old) uploads for a reliable momentum split (currently tracking ${momentumPool.length} mature of ${longCount} long-form and ${shortCount} Shorts).`,
     );
   }
 
