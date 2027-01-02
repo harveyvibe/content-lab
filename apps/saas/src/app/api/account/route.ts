@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import {
   deleteUserAccountAndWorkspace,
+  disconnectYouTubeConnection,
   getWorkspace,
   resolveSaasRequestContext,
 } from '@content-lab/cloud';
@@ -60,6 +61,9 @@ export async function DELETE(req: NextRequest) {
         { status: 409 },
       );
     }
+
+    // Best-effort revoke Google OAuth grant before removing stored workspace tokens
+    await disconnectYouTubeConnection(auth.ctx.workspaceId).catch(() => {});
 
     const result = await deleteUserAccountAndWorkspace(
       auth.ctx.workspaceId,

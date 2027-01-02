@@ -393,6 +393,137 @@ describe('lifetime trial quotas & atomic concurrency guard', () => {
       const denied = parallel.filter((r) => !r.ok && r.code === 'PRO_FAIR_USE_LIMIT');
       expect(passed).toHaveLength(1);
       expect(denied).toHaveLength(5);
+
+      // Failed & miss Pro runs are logged (never dropped) and do not consume fair-use
+      const wsLogs = await ensureUserWorkspace('u_pro_logs', 'Pro Logs', 'ip_logs');
+      await setWorkspaceProStatus(
+        wsLogs.id,
+        new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      );
+      process.env.CONTENT_LAB_PRO_MONTHLY_CREDITS = '100';
+      process.env.CONTENT_LAB_PRO_DAILY_AI_CREDITS = '25';
+      const failedPro = await executeGatewayTool({
+        toolId: 'ypp.audit_channel',
+        input: { channel: '@Fireship' },
+        transport: 'web',
+        workspaceId: wsLogs.id,
+        enforceBilling: true,
+        handlerOverride: async () => {
+          throw new Error('Upstream timeout');
+        },
+      });
+      expect(failedPro.ok).toBe(false);
+      const missPro = await executeGatewayTool({
+        toolId: 'ypp.audit_channel',
+        input: { channel: '@Missing' },
+        transport: 'web',
+        workspaceId: wsLogs.id,
+        enforceBilling: true,
+        handlerOverride: async () => ({ data: {}, isMiss: true }),
+      });
+      expect(missPro.ok).toBe(true);
+      expect(missPro.meta?.billingMode).toBe('miss_free');
+      const { listToolCallLogs, creditWorkspace } = await import('../src/gateway/billing.js');
+      const logsAfterErrMiss = await listToolCallLogs(wsLogs.id, 10);
+      expect(logsAfterErrMiss.some((l) => l.status === 'error' && l.errorMessage?.includes('Upstream timeout'))).toBe(true);
+      expect(logsAfterErrMiss.some((l) => l.status === 'miss' && l.billingMode === 'miss_free')).toBe(true);
+      expect((await getProFairUseStatus(wsLogs.id)).monthlyUsedCredits).toBe(0);
+
+      // Stale reserved row (>5m) is expired and ignored by fair-use enforcement
+      const staleIso = new Date(Date.now() - 10 * 60_000).toISOString();
+      await raw.execute({
+        sql: `INSERT INTO gateway_call_logs (workspace_id, api_key_id, tool_id, transport, status, billing_mode, cost_micros, latency_ms, cache_hit, error_message, created_at) VALUES (?, NULL, 'ai.analyze_outlier', 'web', 'reserved', 'pro_included', 0, 0, 0, NULL, ?);`,
+        args: [wsLogs.id, staleIso],
+      });
+      expect((await getProFairUseStatus(wsLogs.id)).dailyAiUsedCredits).toBe(0);
+
+      // Paired ypp.audit_channel includeAiReview counts 27 credits monthly (15 + 12) and 12 daily AI, logging ypp.audit_channel
+      const pairedRes = await executeGatewayTool({
+        toolId: 'ypp.audit_channel',
+        input: { channel: '@Fireship', includeAiReview: true },
+        transport: 'web',
+        workspaceId: wsLogs.id,
+        enforceBilling: true,
+        handlerOverride: async () => ({ data: { overallRiskScore: 5 } }),
+      });
+      expect(pairedRes.ok).toBe(true);
+      expect(pairedRes.meta?.billingMode).toBe('pro_included');
+      const fuAfterPaired = await getProFairUseStatus(wsLogs.id);
+      expect(fuAfterPaired.monthlyUsedCredits).toBe(27);
+      expect(fuAfterPaired.dailyAiUsedCredits).toBe(12);
+      const analyticsPaired = await getUsageAnalyticsSummary(wsLogs.id, 30);
+      // ypp.audit_channel has 2 successCalls (missPro + pairedRes) and 1 error (failedPro); creditsUsed = 15 + 12 (ypp.ai_review)
+      expect(analyticsPaired.byTool.some((r) => r.toolId === 'ypp.audit_channel' && r.successCalls === 2 && r.creditsUsed === 15)).toBe(true);
+      expect(analyticsPaired.byTool.some((r) => r.toolId === 'ypp.ai_review' && r.successCalls === 1 && r.creditsUsed === 12)).toBe(true);
+
+      // Managed AI review fails when pushing daily AI past 25 (12 + 20 = 32 > 25),
+      // while personal AI BYOK key exempts ypp.audit_channel includeAiReview from daily AI cap!
+      const wsByokPro = await ensureUserWorkspace('u_pro_byok', 'Pro BYOK', 'ip_byok');
+      await setWorkspaceProStatus(
+        wsByokPro.id,
+        new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      );
+      process.env.CONTENT_LAB_PRO_MONTHLY_CREDITS = '100';
+      process.env.CONTENT_LAB_PRO_DAILY_AI_CREDITS = '25';
+      await executeGatewayTool({
+        toolId: 'ai.analyze_outlier',
+        input: { video: 'dQw4w9WgXcQ', task: 'outlier_breakdown' },
+        transport: 'web',
+        workspaceId: wsByokPro.id,
+        enforceBilling: true,
+        handlerOverride: async () => ({ data: { summary: 'ok' } }),
+      });
+      const managedBlocked = await executeGatewayTool({
+        toolId: 'ypp.audit_channel',
+        input: { channel: '@Fireship', includeAiReview: true },
+        transport: 'web',
+        workspaceId: wsByokPro.id,
+        enforceBilling: true,
+        handlerOverride: async () => ({ data: { overallRiskScore: 5 } }),
+      });
+      expect(managedBlocked.ok).toBe(false);
+      expect(managedBlocked.code).toBe('PRO_FAIR_USE_LIMIT');
+
+      await upsertByokVaultSecret(wsByokPro.id, 'gemini', 'AIza-personal-key');
+      const byokAllowed = await executeGatewayTool({
+        toolId: 'ypp.audit_channel',
+        input: { channel: '@Fireship', includeAiReview: true },
+        transport: 'web',
+        workspaceId: wsByokPro.id,
+        enforceBilling: true,
+        handlerOverride: async () => ({ data: { overallRiskScore: 5 } }),
+      });
+      expect(byokAllowed.ok).toBe(true);
+      expect(byokAllowed.meta?.billingMode).toBe('pro_included');
+      const fuByok = await getProFairUseStatus(wsByokPro.id);
+      expect(fuByok.dailyAiUsedCredits).toBe(20);
+      expect(fuByok.monthlyUsedCredits).toBe(35);
+
+      // Capped Pro user with prepaid credits falls back to credit_charged
+      const wsOverage = await ensureUserWorkspace('u_pro_over', 'Pro Overage', 'ip_over');
+      await setWorkspaceProStatus(
+        wsOverage.id,
+        new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      );
+      await creditWorkspace({
+        workspaceId: wsOverage.id,
+        amountMicros: 100_000,
+        entryType: 'topup',
+        description: 'Prepaid overage credits',
+      });
+      process.env.CONTENT_LAB_PRO_MONTHLY_CREDITS = '10';
+      const overageRes = await executeGatewayTool({
+        toolId: 'ypp.audit_channel',
+        input: { channel: '@Fireship' },
+        transport: 'web',
+        workspaceId: wsOverage.id,
+        enforceBilling: true,
+        handlerOverride: async () => ({ data: { overallRiskScore: 5 } }),
+      });
+      expect(overageRes.ok).toBe(true);
+      expect(overageRes.meta?.billingMode).toBe('credit_charged');
+      expect(overageRes.meta?.costMicros).toBe(15_000);
+      expect(overageRes.meta?.balanceMicros).toBe(85_000);
     } finally {
       if (prevMonthly === undefined) {
         delete process.env.CONTENT_LAB_PRO_MONTHLY_CREDITS;

@@ -56,10 +56,10 @@ export default function PricingPage() {
       {/* Header */}
       <section className="mx-auto max-w-2xl text-center">
         <h1 className="font-display text-3xl font-extrabold tracking-[-0.03em] text-cl-ink sm:text-4xl">
-          Pay $5 when you publish, or go unlimited for $15
+          Pay $5 when you publish, or get 50K credits/mo for $15
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-cl-ink-secondary">
-          Start free with 1 full 9-signal YPP Safety Audit and 3 research runs. Top up non-expiring Creator Credits whenever you need, or run unlimited research with included AI on Creator Pro.
+          Start free with 1 full 9-signal YPP Safety Audit and 3 research runs. Top up non-expiring Creator Credits whenever you need, or subscribe to Creator Pro for 50,000 monthly fair-use credits (5,000 managed AI credits/day; BYOK exempt, prepaid credits cover overage).
         </p>
       </section>
 
@@ -124,15 +124,19 @@ export default function PricingPage() {
             <ul className="mt-5 space-y-2.5 text-xs text-cl-ink">
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-cl-accent" aria-hidden="true" />
-                Unlimited Outlier Discovery, Channel Explorer &amp; Keyword Ideas
+                50,000 monthly fair-use credits across Outliers, Channels &amp; Keywords
               </li>
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-cl-accent" aria-hidden="true" />
-                Unlimited 9-Signal YPP Safety Checks &amp; Pre-Publish Flight Checks
+                9-Signal YPP Safety Checks &amp; Pre-Publish Flight Checks included
               </li>
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-cl-accent" aria-hidden="true" />
-                Included AI Packaging Studio (title remixes, thumbnail audits, hooks)
+                AI Packaging Studio included (up to 5,000 managed AI credits/day; BYOK exempt)
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-cl-accent" aria-hidden="true" />
+                Prepaid Creator Credits automatically cover overage if a cap is reached
               </li>
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-cl-accent" aria-hidden="true" />

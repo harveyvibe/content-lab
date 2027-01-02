@@ -42,6 +42,7 @@ export const DEFAULT_STARTER_BALANCE_MICROS = 1_000_000; // $1.00 = 1,000 credit
 export const DEFAULT_DAILY_SPEND_CAP_MICROS = 5_000_000; // $5.00 = 5,000 credits
 export const DEFAULT_PRO_MONTHLY_BUDGET_MICROS = 50_000_000; // $50.00 = 50,000 credits/mo
 export const DEFAULT_PRO_DAILY_AI_BUDGET_MICROS = 5_000_000; // $5.00 = 5,000 AI credits/day
+export const PRO_RESERVATION_STALE_MS = 5 * 60_000; // 5 minutes
 export const MAX_FREE_TRIAL_ACCOUNTS_PER_IP = 2;
 
 function resolveProMonthlyBudgetMicros(): number {
@@ -92,6 +93,7 @@ export interface ReservedExecutionHandle {
   toolId?: string;
   ledgerCommitted?: boolean;
   proReservationLogId?: number;
+  proExtraReservationLogId?: number;
 }
 
 function mapRawWorkspaceRow(
@@ -725,6 +727,7 @@ export async function reserveWorkspaceExecution(input: {
   allowFreeQuota: boolean;
   isFreeAction?: boolean;
   isAiTool?: boolean;
+  extraAiToolId?: string;
 }): Promise<
   | { ok: true; reservation: ReservedExecutionHandle }
   | { ok: false; status: 402 | 429; code: string; error: string }
@@ -766,24 +769,28 @@ export async function reserveWorkspaceExecution(input: {
     const raw = getRawLibsqlClient();
     const nowDate = new Date();
     const nowIso = nowDate.toISOString();
+    const reservationCutoffIso = new Date(
+      nowDate.getTime() - PRO_RESERVATION_STALE_MS,
+    ).toISOString();
     const periodStartIso = new Date(
       Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), 1, 0, 0, 0, 0),
     ).toISOString();
     const todayStartIso = `${nowIso.slice(0, 10)}T00:00:00.000Z`;
+    const extraAiToolId = input.extraAiToolId?.trim() || null;
+    const basePrice = Math.max(0, Math.round(input.priceUsdMicros));
+    const extraAiPrice = extraAiToolId
+      ? Math.max(
+          0,
+          Math.round(TOOL_PRICING_BY_ID[extraAiToolId]?.priceUsdMicros ?? 0),
+        )
+      : 0;
+    const totalMonthlyIncrement = basePrice + extraAiPrice;
     const effectiveAiTool = Boolean(input.isAiTool) || isProAiTool(input.toolId);
-    const effectiveLogToolId =
-      input.toolId === 'ypp.audit_channel' && effectiveAiTool
-        ? 'ypp.ai_review'
-        : input.toolId;
-    const price = Math.max(
-      0,
-      Math.round(
-        effectiveLogToolId !== input.toolId
-          ? (TOOL_PRICING_BY_ID[effectiveLogToolId]?.priceUsdMicros ??
-              input.priceUsdMicros)
-          : input.priceUsdMicros,
-      ),
-    );
+    const dailyAiIncrement = extraAiToolId
+      ? extraAiPrice
+      : effectiveAiTool
+        ? basePrice
+        : 0;
     const monthlyBudgetMicros = resolveProMonthlyBudgetMicros();
     const dailyAiBudgetMicros = resolveProDailyAiBudgetMicros();
 
@@ -794,6 +801,9 @@ export async function reserveWorkspaceExecution(input: {
         code === 'SQLITE_BUSY' || /SQLITE_BUSY|database is locked/i.test(msg)
       );
     };
+
+    let capError: { code: 'PRO_FAIR_USE_LIMIT'; error: string } | null = null;
+    let txExhausted = false;
 
     for (let attempt = 0; attempt < 12; attempt += 1) {
       let tx: Awaited<ReturnType<typeof raw.transaction>>;
@@ -810,16 +820,31 @@ export async function reserveWorkspaceExecution(input: {
       }
 
       try {
+        // Expire abandoned reservations so timed-out requests never lock quota permanently
+        await tx.execute({
+          sql: `
+            UPDATE gateway_call_logs
+            SET status = 'error',
+                billing_mode = 'miss_free',
+                error_message = 'Stale reservation expired'
+            WHERE workspace_id = ?
+              AND billing_mode = 'pro_included'
+              AND status = 'reserved'
+              AND created_at < ?;
+          `,
+          args: [ws.id, reservationCutoffIso],
+        });
+
         const existing = await tx.execute({
           sql: `
             SELECT tool_id, created_at
             FROM gateway_call_logs
             WHERE workspace_id = ?
               AND billing_mode = 'pro_included'
-              AND status IN ('ok', 'reserved')
+              AND (status = 'ok' OR (status = 'reserved' AND created_at >= ?))
               AND created_at >= ?;
           `,
-          args: [ws.id, periodStartIso],
+          args: [ws.id, reservationCutoffIso, periodStartIso],
         });
 
         let monthlyUsedMicros = 0;
@@ -834,24 +859,25 @@ export async function reserveWorkspaceExecution(input: {
           }
         }
 
-        if (monthlyUsedMicros + price > monthlyBudgetMicros) {
+        if (monthlyUsedMicros + totalMonthlyIncrement > monthlyBudgetMicros) {
           await tx.rollback();
-          return {
-            ok: false,
-            status: 429,
+          capError = {
             code: 'PRO_FAIR_USE_LIMIT',
-            error: `Creator Pro monthly fair-use budget reached (${microsToCredits(monthlyUsedMicros).toLocaleString('en-US')} / ${microsToCredits(monthlyBudgetMicros).toLocaleString('en-US')} credits this month). Adding a personal BYOK key unblocks AI tools only; all other tools reset next month.`,
+            error: `Creator Pro monthly fair-use budget reached (${microsToCredits(monthlyUsedMicros).toLocaleString('en-US')} / ${microsToCredits(monthlyBudgetMicros).toLocaleString('en-US')} credits this month; resets on the 1st at 00:00 UTC). Add a personal BYOK key in Account -> Developer API for AI tools, or top up prepaid Creator Credits for overage.`,
           };
+          break;
         }
 
-        if (effectiveAiTool && dailyAiUsedMicros + price > dailyAiBudgetMicros) {
+        if (
+          dailyAiIncrement > 0 &&
+          dailyAiUsedMicros + dailyAiIncrement > dailyAiBudgetMicros
+        ) {
           await tx.rollback();
-          return {
-            ok: false,
-            status: 429,
+          capError = {
             code: 'PRO_FAIR_USE_LIMIT',
-            error: `Creator Pro daily AI fair-use limit reached (${microsToCredits(dailyAiUsedMicros).toLocaleString('en-US')} / ${microsToCredits(dailyAiBudgetMicros).toLocaleString('en-US')} AI credits today). Add a personal BYOK key in Account -> Developer API or try again tomorrow UTC.`,
+            error: `Creator Pro daily AI fair-use limit reached (${microsToCredits(dailyAiUsedMicros).toLocaleString('en-US')} / ${microsToCredits(dailyAiBudgetMicros).toLocaleString('en-US')} AI credits today; resets at 00:00 UTC). Add a personal BYOK key in Account -> Developer API, or top up prepaid Creator Credits for overage.`,
           };
+          break;
         }
 
         const ins = await tx.execute({
@@ -860,8 +886,22 @@ export async function reserveWorkspaceExecution(input: {
               (workspace_id, api_key_id, tool_id, transport, status, billing_mode, cost_micros, latency_ms, cache_hit, error_message, created_at)
             VALUES (?, NULL, ?, 'web', 'reserved', 'pro_included', 0, 0, 0, NULL, ?);
           `,
-          args: [ws.id, effectiveLogToolId, nowIso],
+          args: [ws.id, input.toolId, nowIso],
         });
+
+        let extraLogId: number | undefined;
+        if (extraAiToolId) {
+          const extraIns = await tx.execute({
+            sql: `
+              INSERT INTO gateway_call_logs
+                (workspace_id, api_key_id, tool_id, transport, status, billing_mode, cost_micros, latency_ms, cache_hit, error_message, created_at)
+              VALUES (?, NULL, ?, 'web', 'reserved', 'pro_included', 0, 0, 0, NULL, ?);
+            `,
+            args: [ws.id, extraAiToolId, nowIso],
+          });
+          extraLogId = Number(extraIns.lastInsertRowid);
+        }
+
         await tx.commit();
 
         return {
@@ -870,8 +910,11 @@ export async function reserveWorkspaceExecution(input: {
             billingMode: 'pro_included',
             costMicros: 0,
             workspace: ws,
-            toolId: effectiveLogToolId,
+            toolId: input.toolId,
             proReservationLogId: Number(ins.lastInsertRowid),
+            ...(extraLogId !== undefined
+              ? { proExtraReservationLogId: extraLogId }
+              : {}),
           },
         };
       } catch (err) {
@@ -886,13 +929,57 @@ export async function reserveWorkspaceExecution(input: {
       }
     }
 
-    return {
-      ok: false,
-      status: 429,
-      code: 'PRO_FAIR_USE_LIMIT',
-      error:
-        'Too many simultaneous Creator Pro requests are being processed. Please retry in a moment.',
-    };
+    if (capError) {
+      // Allow capped Pro users to spend prepaid Creator Credits without touching starter trial slots
+      const todaySpendMicros = await getTodaySpendMicros(ws.id);
+      if (
+        totalMonthlyIncrement > 0 &&
+        todaySpendMicros + totalMonthlyIncrement <= ws.dailySpendCapMicros
+      ) {
+        const debitRes = await raw.execute({
+          sql: `
+            UPDATE gateway_workspaces
+            SET balance_micros = balance_micros - ?,
+                updated_at = ?
+            WHERE id = ? AND balance_micros >= ?
+            RETURNING *;
+          `,
+          args: [totalMonthlyIncrement, nowIso, ws.id, totalMonthlyIncrement],
+        });
+        if (debitRes.rows[0]) {
+          return {
+            ok: true,
+            reservation: {
+              billingMode: 'credit_charged',
+              costMicros: totalMonthlyIncrement,
+              workspace: mapRawWorkspaceRow(
+                debitRes.rows[0] as Record<string, unknown>,
+              ),
+              toolId: input.toolId,
+              ledgerCommitted: false,
+            },
+          };
+        }
+      }
+
+      return {
+        ok: false,
+        status: 429,
+        code: capError.code,
+        error: capError.error,
+      };
+    }
+
+    txExhausted = true;
+    if (txExhausted) {
+      return {
+        ok: false,
+        status: 429,
+        code: 'PRO_FAIR_USE_LIMIT',
+        error:
+          'Too many simultaneous Creator Pro requests are being processed. Please retry in a moment.',
+      };
+    }
   }
 
   const raw = getRawLibsqlClient();
@@ -1095,9 +1182,23 @@ export async function refundWorkspaceReservation(
     return updated;
   }
 
-  if (reservation.proReservationLogId) {
+  if (reservation.proExtraReservationLogId) {
     await raw.execute({
       sql: `DELETE FROM gateway_call_logs WHERE id = ? AND status = 'reserved';`,
+      args: [reservation.proExtraReservationLogId],
+    });
+  }
+
+  if (reservation.proReservationLogId) {
+    // Release fair-use slot immediately without deleting the row so recordToolCallLog can finalize status/latency/error
+    await raw.execute({
+      sql: `
+        UPDATE gateway_call_logs
+        SET status = 'error',
+            billing_mode = 'miss_free',
+            error_message = COALESCE(error_message, 'Refunded reserved execution')
+        WHERE id = ? AND status = 'reserved';
+      `,
       args: [reservation.proReservationLogId],
     });
     return getWorkspace(reservation.workspace.id);
@@ -1204,10 +1305,38 @@ export async function recordToolCallLog(input: {
   cacheHit: boolean;
   errorMessage?: string | null;
   reservationLogId?: number;
+  extraReservationLogId?: number;
 }): Promise<void> {
   const db = await ensureCloudDbReady();
+  const normalizedCost = Math.max(0, Math.round(input.costMicros));
+  const normalizedLatency = Math.max(0, Math.round(input.latencyMs));
+
+  if (input.extraReservationLogId) {
+    if (input.status === 'ok') {
+      await db
+        .update(gatewayCallLogs)
+        .set({
+          apiKeyId: input.apiKeyId,
+          transport: input.transport,
+          status: 'ok',
+          billingMode: input.billingMode,
+          costMicros: 0,
+          latencyMs: normalizedLatency,
+          cacheHit: input.cacheHit ? 1 : 0,
+          errorMessage: null,
+        })
+        .where(eq(gatewayCallLogs.id, input.extraReservationLogId));
+    } else {
+      const raw = getRawLibsqlClient();
+      await raw.execute({
+        sql: `DELETE FROM gateway_call_logs WHERE id = ? AND status = 'reserved';`,
+        args: [input.extraReservationLogId],
+      });
+    }
+  }
+
   if (input.reservationLogId) {
-    await db
+    const updated = await db
       .update(gatewayCallLogs)
       .set({
         apiKeyId: input.apiKeyId,
@@ -1215,14 +1344,18 @@ export async function recordToolCallLog(input: {
         transport: input.transport,
         status: input.status,
         billingMode: input.billingMode,
-        costMicros: Math.max(0, Math.round(input.costMicros)),
-        latencyMs: Math.max(0, Math.round(input.latencyMs)),
+        costMicros: normalizedCost,
+        latencyMs: normalizedLatency,
         cacheHit: input.cacheHit ? 1 : 0,
         errorMessage: input.errorMessage ?? null,
       })
-      .where(eq(gatewayCallLogs.id, input.reservationLogId));
-    return;
+      .where(eq(gatewayCallLogs.id, input.reservationLogId))
+      .returning({ id: gatewayCallLogs.id });
+    if (updated.length > 0) {
+      return;
+    }
   }
+
   await db.insert(gatewayCallLogs).values({
     workspaceId: input.workspaceId,
     apiKeyId: input.apiKeyId,
@@ -1230,8 +1363,8 @@ export async function recordToolCallLog(input: {
     transport: input.transport,
     status: input.status,
     billingMode: input.billingMode,
-    costMicros: Math.max(0, Math.round(input.costMicros)),
-    latencyMs: Math.max(0, Math.round(input.latencyMs)),
+    costMicros: normalizedCost,
+    latencyMs: normalizedLatency,
     cacheHit: input.cacheHit ? 1 : 0,
     errorMessage: input.errorMessage ?? null,
     createdAt: new Date().toISOString(),
@@ -1345,6 +1478,9 @@ export async function getProFairUseStatus(
   const periodStartIso = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0),
   ).toISOString();
+  const reservationCutoffIso = new Date(
+    now.getTime() - PRO_RESERVATION_STALE_MS,
+  ).toISOString();
   const todayStartIso = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
 
   const rows = await db
@@ -1358,7 +1494,10 @@ export async function getProFairUseStatus(
         eq(gatewayCallLogs.workspaceId, ws.id),
         or(
           eq(gatewayCallLogs.status, 'ok'),
-          eq(gatewayCallLogs.status, 'reserved'),
+          and(
+            eq(gatewayCallLogs.status, 'reserved'),
+            gte(gatewayCallLogs.createdAt, reservationCutoffIso),
+          ),
         ),
         eq(gatewayCallLogs.billingMode, 'pro_included'),
         gte(gatewayCallLogs.createdAt, periodStartIso),

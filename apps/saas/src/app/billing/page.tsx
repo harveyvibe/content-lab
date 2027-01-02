@@ -325,7 +325,7 @@ function BillingInner() {
               Plan &amp; Credits
             </h1>
             <p className="mt-1.5 text-sm text-cl-ink-secondary">
-              Top up non-expiring Creator Credits or switch to Creator Pro for unlimited research and included AI Packaging Studio.
+              Top up non-expiring Creator Credits or subscribe to Creator Pro for 50,000 monthly fair-use credits (5,000 managed AI credits/day; BYOK exempt).
             </p>
           </div>
           {workspace && (
@@ -458,7 +458,7 @@ function BillingInner() {
                   <div className="mt-1 text-xs font-semibold text-cl-accent">
                     {pack.credits !== null
                       ? `${pack.credits.toLocaleString('en-US')} Credits`
-                      : 'Unlimited Research + AI Studio'}
+                      : '50,000 Fair-Use Credits / mo + AI'}
                   </div>
 
                   <p className="mt-2.5 text-xs leading-relaxed text-cl-ink-secondary">
@@ -611,7 +611,7 @@ function BillingInner() {
                 <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums text-cl-ink-secondary">
                   <span>
                     {proFairUse.monthlyRemainingCredits.toLocaleString('en-US')}{' '}
-                    credits remaining this month
+                    credits left · Resets 1st 00:00 UTC · Credits cover overage
                   </span>
                   <span>{monthlyFairUsePct}% used</span>
                 </div>

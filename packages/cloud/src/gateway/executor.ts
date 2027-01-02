@@ -7,11 +7,20 @@ import { resolveManagedAiConfig } from '../config/runtime.js';
 import { ensureCloudDbReady } from '../db/init.js';
 import { formatMicroUsd, microsToCredits } from '../format.js';
 import type {
+  ByokVaultProvider,
   GatewayBillingMode,
   GatewayExecutionResult,
   GatewayTransport,
   GatewayWorkspaceRecord,
 } from '../types.js';
+
+const AI_BYOK_PROVIDERS: ByokVaultProvider[] = [
+  'gemini',
+  'openai',
+  'anthropic',
+  'openrouter',
+  'custom',
+];
 import {
   authenticateGatewayApiKey,
   commitWorkspaceCreditLedger,
@@ -129,7 +138,10 @@ export async function executeGatewayTool(
   const isAiReviewAudit =
     tool.id === 'ypp.audit_channel' &&
     Boolean((parsed.data as Record<string, unknown>).includeAiReview);
-  const loggedToolId = isAiReviewAudit ? 'ypp.ai_review' : tool.id;
+  const aiReviewVaultByok = isAiReviewAudit
+    ? await findMatchingVaultByok(workspace.id, AI_BYOK_PROVIDERS)
+    : null;
+  const loggedToolId = tool.id;
 
   let reservation: ReservedExecutionHandle;
   if (!billingActive) {
@@ -153,7 +165,8 @@ export async function executeGatewayTool(
       hasVaultOrLocalByok: Boolean(vaultByok),
       allowFreeQuota: true,
       isFreeAction,
-      isAiTool: isAiReviewAudit || undefined,
+      extraAiToolId:
+        isAiReviewAudit && !aiReviewVaultByok ? 'ypp.ai_review' : undefined,
     });
     if (!reserved.ok) {
       const latencyMs = Date.now() - startMs;
@@ -184,10 +197,11 @@ export async function executeGatewayTool(
 
   // Resolve AI override: Workspace BYOK Vault wins ($0); otherwise fallback to platform Managed AI env so SaaS users get AI out of the box!
   let aiOverride: ToolAiOverride | null = null;
-  if (vaultByok && vaultByok.provider !== 'youtube') {
+  const effectiveAiVault = vaultByok ?? aiReviewVaultByok;
+  if (effectiveAiVault && effectiveAiVault.provider !== 'youtube') {
     aiOverride = {
-      provider: vaultByok.provider as AiProviderId,
-      apiKey: vaultByok.secret,
+      provider: effectiveAiVault.provider as AiProviderId,
+      apiKey: effectiveAiVault.secret,
     };
   } else {
     const managed = resolveManagedAiConfig();
@@ -233,6 +247,7 @@ export async function executeGatewayTool(
       cacheHit: false,
       errorMessage: message.slice(0, 400),
       reservationLogId: reservation.proReservationLogId,
+      extraReservationLogId: reservation.proExtraReservationLogId,
     });
     return {
       ok: false,
@@ -277,6 +292,7 @@ export async function executeGatewayTool(
       latencyMs,
       cacheHit,
       reservationLogId: reservation.proReservationLogId,
+      extraReservationLogId: reservation.proExtraReservationLogId,
     });
     return {
       ok: true,
@@ -325,6 +341,7 @@ export async function executeGatewayTool(
     latencyMs,
     cacheHit,
     reservationLogId: reservation.proReservationLogId,
+    extraReservationLogId: reservation.proExtraReservationLogId,
   });
 
   return {

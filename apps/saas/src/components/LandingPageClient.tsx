@@ -964,8 +964,9 @@ export function LandingPageClient({
                   Replace three creator subscriptions for $15 a month.
                 </h2>
                 <p className="mt-2.5 text-sm leading-relaxed text-cl-ink-secondary">
-                  Run hosted Creator Pro for unlimited research and included AI,
-                  top up $5 non-expiring packs, or self-host the AGPL-3.0
+                  Run hosted Creator Pro for 50,000 fair-use credits/month with
+                  included AI (5,000 managed AI credits/day; BYOK exempt), top
+                  up $5 non-expiring packs, or self-host the AGPL-3.0
                   open-source workbench locally for $0.
                 </p>
               </div>
@@ -1024,7 +1025,7 @@ export function LandingPageClient({
                         {row.pro === true ? (
                           <span className="inline-flex items-center gap-1 text-cl-success">
                             <Check className="h-4 w-4" aria-hidden="true" />
-                            Unlimited
+                            Included (50K cr/mo)
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-cl-accent-ink">
@@ -1077,7 +1078,7 @@ export function LandingPageClient({
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div className="max-w-xl">
                 <h2 className="font-display text-3xl font-extrabold tracking-[-0.025em] text-cl-ink sm:text-4xl">
-                  Pay $5 when you publish, or go unlimited for $15.
+                  Pay $5 when you publish, or get 50K credits/mo for $15.
                 </h2>
                 <p className="mt-2.5 text-sm leading-relaxed text-cl-ink-secondary">
                   Start free right now. Empty or failed runs automatically cost
@@ -1234,8 +1235,9 @@ export function LandingPageClient({
                   </div>
 
                   <p className="mt-2 text-xs leading-relaxed text-cl-ink-secondary">
-                    Everything unlimited for creators shipping every week.
-                    Cancel anytime from your billing portal.
+                    50,000 monthly fair-use credits for creators shipping every
+                    week (5,000 managed AI credits/day; BYOK exempt). Prepaid
+                    credits cover overage. Cancel anytime.
                   </p>
 
                   <ul className="mt-5 space-y-2.5 text-xs text-cl-ink">
@@ -1244,24 +1246,24 @@ export function LandingPageClient({
                         className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cl-accent"
                         aria-hidden="true"
                       />
-                      Unlimited Outlier Discovery, Channel Explorer &amp;
-                      Keywords
+                      50K fair-use credits/mo across Outliers, Channel Explorer
+                      &amp; Keywords
                     </li>
                     <li className="flex items-start gap-2">
                       <Check
                         className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cl-accent"
                         aria-hidden="true"
                       />
-                      Unlimited 9-Signal YPP Audits &amp; Pre-Publish Flight
-                      Checks
+                      9-Signal YPP Audits &amp; Pre-Publish Flight Checks
+                      included
                     </li>
                     <li className="flex items-start gap-2">
                       <Check
                         className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cl-accent"
                         aria-hidden="true"
                       />
-                      AI Packaging Studio included (vision critiques, 8 titles,
-                      hooks)
+                      AI Packaging Studio included (5K managed AI cr/day; BYOK
+                      exempt)
                     </li>
                   </ul>
                 </div>

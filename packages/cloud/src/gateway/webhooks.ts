@@ -116,12 +116,22 @@ export async function processBillingWebhook(input: {
       ? rawPeriodEnd
       : null;
 
+  const rawEndedAt = data.ended_at ?? data.endedAt ?? payload.ended_at;
+  const parsedEndedAtMs =
+    typeof rawEndedAt === 'string' ? Date.parse(rawEndedAt) : Number.NaN;
+  const hasEnded =
+    typeof rawEndedAt === 'string' &&
+    !Number.isNaN(parsedEndedAtMs) &&
+    parsedEndedAtMs <= nowMs;
+  const cancelAtPeriodEnd =
+    data.cancel_at_period_end ?? data.cancelAtPeriodEnd;
+
   if (
     eventType === 'subscription.active' ||
     eventType === 'subscription.updated'
   ) {
     const subStatus = String(data.status ?? '').toLowerCase();
-    if (subStatus === 'revoked') {
+    if (subStatus === 'revoked' || hasEnded) {
       const updated = await setWorkspaceProStatus(workspaceId, null);
       return {
         ok: true,
@@ -134,7 +144,8 @@ export async function processBillingWebhook(input: {
     }
 
     if (subStatus === 'canceled') {
-      const updated = await setWorkspaceProStatus(workspaceId, futurePeriodEnd);
+      const expiresAt = cancelAtPeriodEnd === false ? null : futurePeriodEnd;
+      const updated = await setWorkspaceProStatus(workspaceId, expiresAt);
       return {
         ok: true,
         status: 200,
@@ -161,7 +172,9 @@ export async function processBillingWebhook(input: {
   }
 
   if (eventType === 'subscription.canceled') {
-    const updated = await setWorkspaceProStatus(workspaceId, futurePeriodEnd);
+    const expiresAt =
+      hasEnded || cancelAtPeriodEnd === false ? null : futurePeriodEnd;
+    const updated = await setWorkspaceProStatus(workspaceId, expiresAt);
     return {
       ok: true,
       status: 200,

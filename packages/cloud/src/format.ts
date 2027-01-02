@@ -109,7 +109,7 @@ export const CREDIT_PACKS: Record<CheckoutPackId, CreditPackMeta> = {
     credits: null,
     micros: null,
     interval: 'monthly',
-    tagline: 'Unlimited standard research & included AI Packaging Studio.',
+    tagline: '50,000 fair-use credits/mo for research & AI Studio (5,000 AI cr/day; BYOK exempt).',
     highlight: true,
   },
 };

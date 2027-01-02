@@ -70,9 +70,15 @@ export default function TermsPage() {
               Prepaid Creator Credit packs ($5, $20, $50) and Creator Pro
               ($15/month) subscriptions are processed through Polar.sh as
               Merchant of Record. Prepaid credits do not expire while your
-              account remains active. Under our <strong>Miss = 0 Credits</strong>{' '}
-              policy, empty results or platform errors automatically refund your
-              reserved credits or starter slot. Creator Pro subscriptions renew
+              account remains active. Creator Pro includes a fair-use allowance
+              of 50,000 credits per calendar month (UTC) and 5,000 managed AI
+              credits per day (UTC). AI tool calls using your own BYOK API key
+              are exempt from the daily AI cap; if a Creator Pro fair-use limit
+              is reached, available prepaid Creator Credits may be used
+              automatically for overage until the UTC reset. Under our{' '}
+              <strong>Miss = 0 Credits</strong> policy, empty results or
+              platform errors automatically refund your reserved credits,
+              fair-use slot, or starter slot. Creator Pro subscriptions renew
               monthly and may be canceled anytime from the Billing portal.
             </p>
           </section>

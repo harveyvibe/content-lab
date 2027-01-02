@@ -276,6 +276,69 @@ describe('gateway/polar webhooks, checkout & customer portal', () => {
     const wsAfterRevoke = await getWorkspace(ws.id);
     expect(wsAfterRevoke.plan).toBe('free_trial');
     expect(wsAfterRevoke.proExpiresAt).toBeNull();
+
+    // Out-of-order subscription.updated with status='canceled', ended_at in past, and future current_period_end must NOT restore Pro
+    const endedUpdateBody = JSON.stringify({
+      type: 'subscription.updated',
+      data: {
+        id: 'sub_grace_001',
+        status: 'canceled',
+        ended_at: new Date(Date.now() - 60_000).toISOString(),
+        current_period_end: futureEnd,
+        metadata: { workspaceId: ws.id },
+      },
+    });
+    const endedUpdateRes = await processBillingWebhook({
+      rawBody: endedUpdateBody,
+      signatureHeader: signStandardWebhook(
+        secret,
+        'msg_g_ended_after_revoke',
+        nowSec,
+        endedUpdateBody,
+      ),
+      webhookId: 'msg_g_ended_after_revoke',
+      webhookTimestamp: String(nowSec),
+      webhookSecret: secret,
+    });
+    expect(endedUpdateRes.ok).toBe(true);
+    const wsAfterEndedUpdate = await getWorkspace(ws.id);
+    expect(wsAfterEndedUpdate.plan).toBe('free_trial');
+    expect(wsAfterEndedUpdate.proExpiresAt).toBeNull();
+
+    // Immediate cancellation (cancel_at_period_end: false) with future current_period_end must also revoke immediately
+    await processBillingWebhook({
+      rawBody: activeBody,
+      signatureHeader: signStandardWebhook(secret, 'msg_g_reactivate', nowSec, activeBody),
+      webhookId: 'msg_g_reactivate',
+      webhookTimestamp: String(nowSec),
+      webhookSecret: secret,
+    });
+    const immediateCancelBody = JSON.stringify({
+      type: 'subscription.updated',
+      data: {
+        id: 'sub_grace_001',
+        status: 'canceled',
+        cancel_at_period_end: false,
+        current_period_end: futureEnd,
+        metadata: { workspaceId: ws.id },
+      },
+    });
+    const immediateCancelRes = await processBillingWebhook({
+      rawBody: immediateCancelBody,
+      signatureHeader: signStandardWebhook(
+        secret,
+        'msg_g_immediate_cancel',
+        nowSec,
+        immediateCancelBody,
+      ),
+      webhookId: 'msg_g_immediate_cancel',
+      webhookTimestamp: String(nowSec),
+      webhookSecret: secret,
+    });
+    expect(immediateCancelRes.ok).toBe(true);
+    const wsAfterImmediateCancel = await getWorkspace(ws.id);
+    expect(wsAfterImmediateCancel.plan).toBe('free_trial');
+    expect(wsAfterImmediateCancel.proExpiresAt).toBeNull();
   });
 
   it('creates Polar.sh checkout session and self-serve customer portal session', async () => {
