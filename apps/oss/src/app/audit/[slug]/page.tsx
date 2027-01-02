@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  HelpCircle,
   ShieldAlert,
   XCircle,
 } from 'lucide-react';
@@ -47,7 +48,15 @@ function verdictMeta(verdict: DemonetizationVerdict) {
   }
 }
 
-function statusMeta(status: RiskLevel) {
+function statusMeta(status: RiskLevel, dataQuality?: string) {
+  if (dataQuality === 'insufficient') {
+    return {
+      label: 'Not measured',
+      cls: 'border-cl-border bg-cl-surface-subtle text-cl-ink-secondary',
+      bar: 'bg-cl-border',
+      Icon: HelpCircle,
+    };
+  }
   if (status === 'high_risk') {
     return {
       label: 'Red Flag',
@@ -200,7 +209,8 @@ export default async function PublicAuditReportPage({
 
       <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {audit.signals.map((sig) => {
-          const badge = statusMeta(sig.status);
+          const isUnmeasured = sig.dataQuality === 'insufficient';
+          const badge = statusMeta(sig.status, sig.dataQuality);
           const StatusIcon = badge.Icon;
           return (
             <div
@@ -221,12 +231,16 @@ export default async function PublicAuditReportPage({
                   <span className="font-medium text-cl-ink">
                     {sig.metricValue}
                   </span>
-                  <span>Risk {sig.riskScore}/100</span>
+                  <span>
+                    {isUnmeasured ? 'Not measured' : `Risk ${sig.riskScore}/100`}
+                  </span>
                 </div>
                 <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-cl-border">
                   <div
                     className={`h-full rounded-full ${badge.bar}`}
-                    style={{ width: `${Math.max(5, sig.riskScore)}%` }}
+                    style={{
+                      width: `${isUnmeasured ? 0 : Math.max(5, sig.riskScore)}%`,
+                    }}
                   />
                 </div>
                 <p className="mt-3 leading-relaxed text-cl-ink-secondary">

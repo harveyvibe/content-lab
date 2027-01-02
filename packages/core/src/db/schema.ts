@@ -21,6 +21,7 @@ export const channels = sqliteTable('channels', {
   medianViewsLong: integer('median_views_long'),
   medianViewsShort: integer('median_views_short'),
   medianVphLong: real('median_vph_long'),
+  metadataJson: text('metadata_json'),
   fetchedAt: text('fetched_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
@@ -41,6 +42,7 @@ export const videos = sqliteTable(
     likeCount: integer('like_count'),
     commentCount: integer('comment_count'),
     tagsJson: text('tags_json').notNull().default('[]'),
+    metadataJson: text('metadata_json'),
     source: text('source').notNull().default('innertube'),
     fetchedAt: text('fetched_at').notNull(),
     updatedAt: text('updated_at').notNull(),

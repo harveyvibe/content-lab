@@ -98,6 +98,7 @@ const CORE_INIT_STATEMENTS: string[] = [
     median_views_long INTEGER,
     median_views_short INTEGER,
     median_vph_long REAL,
+    metadata_json TEXT,
     fetched_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );`,
@@ -115,6 +116,7 @@ const CORE_INIT_STATEMENTS: string[] = [
     like_count INTEGER,
     comment_count INTEGER,
     tags_json TEXT NOT NULL DEFAULT '[]',
+    metadata_json TEXT,
     source TEXT NOT NULL DEFAULT 'innertube',
     fetched_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -289,6 +291,16 @@ async function runCoreSchemaMigrations(client: Client): Promise<void> {
     await client.execute(
       "ALTER TABLE ai_analyses ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'default';",
     );
+  }
+
+  const channelCols = await getTableColumns(client, 'channels');
+  if (channelCols.size > 0 && !channelCols.has('metadata_json')) {
+    await client.execute('ALTER TABLE channels ADD COLUMN metadata_json TEXT;');
+  }
+
+  const videoCols = await getTableColumns(client, 'videos');
+  if (videoCols.size > 0 && !videoCols.has('metadata_json')) {
+    await client.execute('ALTER TABLE videos ADD COLUMN metadata_json TEXT;');
   }
 }
 

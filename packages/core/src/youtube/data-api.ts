@@ -37,6 +37,26 @@ async function fetchYtJson<T>(url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+function normalizeTopicCategories(urls?: string[]): string[] | undefined {
+  if (!Array.isArray(urls) || urls.length === 0) return undefined;
+  const cleaned = Array.from(
+    new Set(
+      urls
+        .map((raw) => {
+          if (typeof raw !== 'string' || !raw.trim()) return '';
+          const last = raw.split('/').pop() ?? '';
+          try {
+            return decodeURIComponent(last).replace(/_/g, ' ').trim();
+          } catch {
+            return last.replace(/_/g, ' ').trim();
+          }
+        })
+        .filter(Boolean),
+    ),
+  );
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
 function mapVideoItem(
   item: {
     id: string;
@@ -47,10 +67,26 @@ function mapVideoItem(
       description?: string;
       publishedAt?: string;
       tags?: string[];
+      categoryId?: string;
+      defaultAudioLanguage?: string;
+      defaultLanguage?: string;
       thumbnails?: Record<string, { url?: string }>;
     };
-    contentDetails?: { duration?: string };
+    contentDetails?: {
+      duration?: string;
+      caption?: string;
+      licensedContent?: boolean;
+      contentRating?: { ytRating?: string };
+    };
     statistics?: { viewCount?: string; likeCount?: string; commentCount?: string };
+    status?: {
+      madeForKids?: boolean;
+      selfDeclaredMadeForKids?: boolean;
+      license?: string;
+    };
+    topicDetails?: {
+      topicCategories?: string[];
+    };
   },
   channelMeta?: Partial<ChannelSummary>,
 ): VideoRecord {
@@ -62,6 +98,33 @@ function mapVideoItem(
     thumbs?.high?.url ||
     thumbs?.medium?.url ||
     buildThumbnailFallbackUrl(item.id, false);
+
+  const madeForKids =
+    typeof item.status?.madeForKids === 'boolean'
+      ? item.status.madeForKids
+      : typeof item.status?.selfDeclaredMadeForKids === 'boolean'
+        ? item.status.selfDeclaredMadeForKids
+        : null;
+  const rawLicense = item.status?.license;
+  const license =
+    rawLicense === 'creativeCommon' || rawLicense === 'youtube'
+      ? rawLicense
+      : null;
+  const hasCaptions =
+    item.contentDetails?.caption === 'true'
+      ? true
+      : item.contentDetails?.caption === 'false'
+        ? false
+        : null;
+  const ageRestricted =
+    item.contentDetails?.contentRating?.ytRating === 'ytAgeRestricted'
+      ? true
+      : item.contentDetails?.contentRating
+        ? false
+        : null;
+  const topicCategories = normalizeTopicCategories(
+    item.topicDetails?.topicCategories,
+  );
 
   return {
     id: item.id,
@@ -86,6 +149,20 @@ function mapVideoItem(
       ? Number.parseInt(item.statistics.commentCount, 10)
       : null,
     tags: Array.isArray(item.snippet?.tags) ? item.snippet.tags : [],
+    categoryId: item.snippet?.categoryId || null,
+    defaultLanguage:
+      item.snippet?.defaultAudioLanguage ||
+      item.snippet?.defaultLanguage ||
+      null,
+    madeForKids,
+    licensedContent:
+      typeof item.contentDetails?.licensedContent === 'boolean'
+        ? item.contentDetails.licensedContent
+        : null,
+    license,
+    hasCaptions,
+    ageRestricted,
+    ...(topicCategories ? { topicCategories } : {}),
     source: 'data_api',
     fetchedAt: nowIso,
     updatedAt: nowIso,
@@ -103,7 +180,7 @@ export async function fetchChannelAndVideosDataApi(
 ): Promise<{ channel: ChannelSummary; videos: VideoRecord[] }> {
   const parsed = parseChannelInput(rawInput);
   const params = new URLSearchParams({
-    part: 'snippet,statistics,contentDetails,brandingSettings',
+    part: 'snippet,statistics,contentDetails,brandingSettings,status,topicDetails',
     key: apiKey,
   });
 
@@ -134,6 +211,8 @@ export async function fetchChannelAndVideosDataApi(
       };
       contentDetails?: { relatedPlaylists?: { uploads?: string } };
       brandingSettings?: { image?: { bannerExternalUrl?: string } };
+      status?: { madeForKids?: boolean; selfDeclaredMadeForKids?: boolean };
+      topicDetails?: { topicCategories?: string[] };
     }>;
   }>(`${YT_API_BASE}/channels?${params.toString()}`);
 
@@ -143,6 +222,15 @@ export async function fetchChannelAndVideosDataApi(
   }
 
   const nowIso = new Date().toISOString();
+  const channelTopicCategories = normalizeTopicCategories(
+    item.topicDetails?.topicCategories,
+  );
+  const channelMadeForKids =
+    typeof item.status?.madeForKids === 'boolean'
+      ? item.status.madeForKids
+      : typeof item.status?.selfDeclaredMadeForKids === 'boolean'
+        ? item.status.selfDeclaredMadeForKids
+        : null;
   const channel: ChannelSummary = {
     id: item.id,
     handle: item.snippet?.customUrl || null,
@@ -166,6 +254,8 @@ export async function fetchChannelAndVideosDataApi(
     medianViewsLong: null,
     medianViewsShort: null,
     medianVphLong: null,
+    madeForKids: channelMadeForKids,
+    ...(channelTopicCategories ? { topicCategories: channelTopicCategories } : {}),
     fetchedAt: nowIso,
     updatedAt: nowIso,
   };
@@ -194,7 +284,7 @@ export async function fetchChannelAndVideosDataApi(
   }
 
   const videosParams = new URLSearchParams({
-    part: 'snippet,contentDetails,statistics',
+    part: 'snippet,contentDetails,statistics,status,topicDetails',
     id: videoIds.join(','),
     key: apiKey,
   });
@@ -211,7 +301,7 @@ export async function fetchVideoDetailDataApi(
   apiKey: string,
 ): Promise<VideoRecord | null> {
   const params = new URLSearchParams({
-    part: 'snippet,contentDetails,statistics',
+    part: 'snippet,contentDetails,statistics,status,topicDetails',
     id: videoId,
     key: apiKey,
   });
@@ -267,7 +357,7 @@ export async function searchVideosDataApi(
   if (ids.length === 0) return [];
 
   const videosParams = new URLSearchParams({
-    part: 'snippet,contentDetails,statistics',
+    part: 'snippet,contentDetails,statistics,status,topicDetails',
     id: ids.join(','),
     key: apiKey,
   });

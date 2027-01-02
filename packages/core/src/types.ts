@@ -15,7 +15,7 @@ export type DataSourceType = 'innertube' | 'data_api' | 'rss' | 'cache';
 
 export type UploadDateFilter = 'any' | 'today' | 'week' | 'month' | 'year';
 
-export type SearchSortBy = 'outlier' | 'vph' | 'views' | 'recent';
+export type SearchSortBy = 'outlier' | 'vph' | 'views' | 'recent' | 'relevance';
 
 export interface ChannelSummary {
   id: string;
@@ -31,6 +31,8 @@ export interface ChannelSummary {
   medianViewsLong: number | null;
   medianViewsShort: number | null;
   medianVphLong: number | null;
+  madeForKids?: boolean | null;
+  topicCategories?: string[];
   fetchedAt: string;
   updatedAt: string;
 }
@@ -52,6 +54,14 @@ export interface VideoRecord {
   likeCount: number | null;
   commentCount: number | null;
   tags: string[];
+  categoryId?: string | null;
+  defaultLanguage?: string | null;
+  madeForKids?: boolean | null;
+  licensedContent?: boolean | null;
+  license?: 'youtube' | 'creativeCommon' | null;
+  hasCaptions?: boolean | null;
+  ageRestricted?: boolean | null;
+  topicCategories?: string[];
   source: DataSourceType;
   fetchedAt: string;
   updatedAt: string;
@@ -72,6 +82,10 @@ export interface VideoSnapshot {
 
 export interface OutlierMetrics {
   outlierScore: number;
+  rawOutlierScore?: number;
+  ageNormalized?: boolean;
+  viewsToSubsRatio?: number | null;
+  isEarlyBreakout?: boolean;
   baselineMedianViews: number;
   baselineMedianVph: number;
   ageHours: number;
@@ -85,6 +99,7 @@ export interface OutlierMetrics {
   tier: OutlierTier;
   sampleSize: number;
   formatCompared: VideoFormat;
+  hasReliableDate?: boolean;
 }
 
 export interface TitlePatterns {
@@ -141,6 +156,77 @@ export interface EnrichedVideo {
   isSaved?: boolean;
 }
 
+export interface DurationBucketInsight {
+  bucket: 'under_6m' | '6_to_12m' | '12_to_20m' | 'over_20m';
+  label: string;
+  videoCount: number;
+  medianViews: number;
+  avgOutlierScore: number;
+}
+
+export interface TopicClusterInsight {
+  topic: string;
+  videoCount: number;
+  medianViews: number;
+  avgOutlierScore: number;
+  verdict: 'double_down' | 'neutral' | 'stop_doing';
+  sampleTitles: string[];
+}
+
+export interface ChannelStrategyReport {
+  momentumStatus: 'accelerating' | 'stable' | 'declining' | 'insufficient_data';
+  momentumDeltaPct: number | null;
+  recentMedianViews: number | null;
+  olderMedianViews: number | null;
+  uploadsPerWeek: number | null;
+  durationSweetSpot: DurationBucketInsight | null;
+  durationBreakdown: DurationBucketInsight[];
+  doubleDownTopics: TopicClusterInsight[];
+  stopDoingTopics: TopicClusterInsight[];
+  formatComparison: {
+    longCount: number;
+    shortCount: number;
+    longMedianViews: number;
+    shortMedianViews: number;
+    recommendedFocus: string;
+  };
+  executiveBullets: string[];
+}
+
+export interface StudioCsvVideoRow {
+  videoId: string | null;
+  title: string;
+  publishedAt: string | null;
+  views: number;
+  watchTimeHours: number;
+  subscribersDelta: number;
+  impressions: number;
+  ctrPct: number | null;
+  avgViewDurationSec: number | null;
+  avgViewPct: number | null;
+  quadrant:
+    | 'breakout_winner'
+    | 'packaging_bottleneck'
+    | 'retention_bottleneck'
+    | 'needs_rethink'
+    | 'ctr_unavailable';
+  diagnosis: string;
+}
+
+export interface StudioCsvAnalysis {
+  rowCount: number;
+  medianCtrPct: number | null;
+  medianAvpPct: number | null;
+  medianViews: number;
+  totalImpressions: number;
+  totalWatchTimeHours: number;
+  packagingBottlenecks: StudioCsvVideoRow[];
+  retentionBottlenecks: StudioCsvVideoRow[];
+  breakoutWinners: StudioCsvVideoRow[];
+  rows: StudioCsvVideoRow[];
+  recommendations: string[];
+}
+
 export interface ChannelBreakdownResult {
   channel: ChannelSummary;
   videos: EnrichedVideo[];
@@ -156,6 +242,7 @@ export interface ChannelBreakdownResult {
   };
   outlierHitRate: number;
   titleInsights: TitlePatternInsight[];
+  strategy?: ChannelStrategyReport;
   sourceUsed: DataSourceType;
   rssEnrichedCount: number;
   inWatchlist: boolean;
@@ -310,6 +397,43 @@ export interface VideoDetailResult {
   transcript: TranscriptResult;
   aiAnalyses: AiAnalysisRecord[];
   savedRecord: SavedOutlierRecord | null;
+  adSuitability?: AdSuitabilityResult;
+}
+
+export interface YouTubeTrendPoint {
+  date: string;
+  value: number;
+}
+
+export interface YouTubeTrendsResult {
+  available: boolean;
+  source: 'serpapi_trends' | 'google_trends_public' | 'unavailable';
+  keyword: string;
+  geo: string;
+  currentInterest: number | null;
+  peakInterest: number | null;
+  momentum90dPct: number | null;
+  trendDirection:
+    | 'breakout'
+    | 'rising'
+    | 'stable'
+    | 'declining'
+    | 'seasonal'
+    | 'unknown';
+  timeline: YouTubeTrendPoint[];
+  risingQueries: Array<{ query: string; value: string }>;
+  reason?: string;
+}
+
+export interface PersonalizedKeywordScore {
+  channelTitle: string | null;
+  subscriberCount: number | null;
+  medianViewsLong: number | null;
+  rankabilityScore: number;
+  verdict: 'strong_fit' | 'achievable' | 'stretch' | 'outmatched';
+  targetViewBenchmark: number;
+  smallerChannelsInTop10: number;
+  rationale: string;
 }
 
 export interface KeywordSuggestion {
@@ -327,6 +451,11 @@ export interface KeywordCompetitionResult {
   verdict: 'high_opportunity' | 'balanced' | 'saturated';
   smallChannelBreakthroughs: number;
   medianTopViews: number;
+  freshnessGapPct?: number;
+  avgTopAgeDays?: number | null;
+  serpFormats?: { longCount: number; shortCount: number };
+  personalizedScore?: PersonalizedKeywordScore | null;
+  trends?: YouTubeTrendsResult | null;
   topVideos: EnrichedVideo[];
 }
 
@@ -419,6 +548,45 @@ export type DemonetizationSignalId =
   | 'weak_brand_identity'
   | 'ai_voice_human_presence';
 
+export interface SimilarThumbnailPair {
+  videoAId: string;
+  videoATitle: string;
+  videoAThumbnailUrl: string;
+  videoBId: string;
+  videoBTitle: string;
+  videoBThumbnailUrl: string;
+  similarity: number;
+}
+
+export interface YppEligibilityTierProgress {
+  tier: 'tier1_fan_funding' | 'tier2_ad_revenue';
+  label: string;
+  subscribersCurrent: number | null;
+  subscribersTarget: number;
+  subscribersPct: number;
+  uploadsLast90Days: number;
+  uploadsTarget90Days: number;
+  longFormWatchHours365d: number | null;
+  longFormWatchHoursTarget: number;
+  shortsViews90d: number | null;
+  shortsViewsTarget: number;
+  watchTimeSource: 'youtube_analytics_verified' | 'connect_youtube_required';
+  eligibleStatus: 'eligible' | 'in_progress' | 'partial_unverified';
+}
+
+export interface YppEligibilityStatus {
+  tier1: YppEligibilityTierProgress;
+  tier2: YppEligibilityTierProgress;
+  exclusionsNote: string;
+  policyFrameworkNote: string;
+}
+
+export interface DemonetizationSignalEvidenceItem {
+  label: string;
+  detail: string;
+  videoIds?: string[];
+}
+
 export interface DemonetizationSignalResult {
   id: DemonetizationSignalId;
   name: string;
@@ -429,6 +597,8 @@ export interface DemonetizationSignalResult {
   evidence: string;
   recommendation: string;
   dataSource: 'automated';
+  dataQuality?: 'verified' | 'partial' | 'insufficient';
+  evidenceItems?: DemonetizationSignalEvidenceItem[];
 }
 
 export interface DemonetizationProtectiveMove {
@@ -438,11 +608,72 @@ export interface DemonetizationProtectiveMove {
   impactedSignals: DemonetizationSignalId[];
 }
 
+export type AdSuitabilityCategory =
+  | 'early_profanity'
+  | 'sensitive_topic'
+  | 'ymyl_claim'
+  | 'sponsor_disclosure'
+  | 'copyright_reused'
+  | 'age_or_kids';
+
+export interface AdSuitabilityFlag {
+  category: AdSuitabilityCategory;
+  severity: 'high' | 'medium' | 'low';
+  location: 'title' | 'first_15s' | 'body' | 'description' | 'metadata';
+  timestampLabel?: string;
+  matchedPhrase: string;
+  excerpt: string;
+  fixSuggestion: string;
+}
+
+export interface AdSuitabilityResult {
+  score: number;
+  monetizationForecast: 'green_full_ads' | 'yellow_limited_ads' | 'red_policy_hold';
+  confidence: 'verified' | 'partial' | 'metadata_only';
+  flags: AdSuitabilityFlag[];
+  summary: string;
+}
+
+export interface DemonetizationConfidenceSummary {
+  level: 'high' | 'medium' | 'low';
+  verifiedSignals: number;
+  partialSignals: number;
+  insufficientSignals: number;
+  coveragePct: number;
+  notes: string[];
+}
+
+export interface DemonetizationAdSuitabilitySummary {
+  greenCount: number;
+  yellowCount: number;
+  redCount: number;
+  topFlags: AdSuitabilityFlag[];
+}
+
+export interface DemonetizationTranscriptOpener {
+  videoId: string;
+  title: string;
+  opener: string;
+}
+
 export interface DemonetizationAiReview {
   reviewerPerspective: string;
   topTriggers: string[];
   channelStrengths: string[];
   thirtyDayActionPlan: string[];
+  visualGridAssessment?: string;
+  policyComplianceSummary?: {
+    inauthenticContentRisk: string;
+    reusedContentRisk: string;
+    ymylWarning: string | null;
+    aiDisclosureNote: string;
+  };
+  videoRewrites?: Array<{
+    videoTitle: string;
+    issue: string;
+    suggestedTitle: string;
+    suggestedAngle: string;
+  }>;
 }
 
 export interface DemonetizationAuditResult {
@@ -464,6 +695,12 @@ export interface DemonetizationAuditResult {
     title: string;
     thumbnailUrl: string;
   }>;
+  similarThumbnailPairs?: SimilarThumbnailPair[];
+  yppEligibility?: YppEligibilityStatus;
+  detectedChannelProfile?: string;
+  confidence?: DemonetizationConfidenceSummary;
+  adSuitabilitySummary?: DemonetizationAdSuitabilitySummary;
+  transcriptOpeners?: DemonetizationTranscriptOpener[];
   disclaimer: string;
   aiDeepReview: DemonetizationAiReview | null;
   auditedAt: string;
@@ -473,6 +710,7 @@ export type PrePublishCheckId =
   | 'thumbnail_similarity'
   | 'title_repetition'
   | 'script_originality'
+  | 'ad_suitability'
   | 'duration_monotony'
   | 'upload_cadence';
 
@@ -499,6 +737,7 @@ export interface PrePublishCheckItem {
   metricValue: string;
   evidence: string;
   recommendation: string;
+  dataQuality?: 'verified' | 'partial' | 'insufficient';
 }
 
 export interface PrePublishFlightResult {
@@ -521,6 +760,8 @@ export interface PrePublishFlightResult {
   checks: PrePublishCheckItem[];
   actionChecklist: string[];
   comparedVideosCount: number;
+  adSuitability?: AdSuitabilityResult;
+  coverageSummary?: string;
   checkedAt: string;
 }
 

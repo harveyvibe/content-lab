@@ -24,6 +24,8 @@ import type {
   VideoRecord,
 } from '../types.js';
 import { mineCommentInsights } from '../analytics/comments.js';
+import { buildChannelStrategyReport } from '../analytics/channel-strategy.js';
+import { evaluateAdSuitabilityRisk } from '../analytics/ad-suitability.js';
 import {
   attachDemonetizationAiReview,
   evaluateDemonetizationRisk,
@@ -34,6 +36,7 @@ import {
   analyzeSponsorIntelligence,
   fetchSponsorBlockSegments,
 } from '../analytics/sponsors.js';
+import { buildThumbnailContactSheetBase64 } from '../analytics/thumbnail-grid.js';
 import {
   analyzeThumbnailsVisualSimilarity,
   compareTargetThumbnailAgainstPool,
@@ -55,6 +58,8 @@ import {
   fetchThumbnailAsBase64,
   resolveAiConfig,
   runAiCompletion,
+  runAiCompletionWithVisionFallback,
+  supportsVisionModel,
 } from '../ai/providers.js';
 import {
   buildAiPromptForTask,
@@ -100,8 +105,11 @@ import { parseChannelInput, parseVideoId } from './parser.js';
 import { fetchChannelRssFeed } from './rss.js';
 import {
   computeKeywordCompetitionMetrics,
+  computePersonalizedKeywordScore,
   expandKeywordSuggestions,
+  type KeywordChannelContext,
 } from './suggest.js';
+import { fetchYouTubeTrendsInterest } from './trends.js';
 
 const CHANNEL_CACHE_TTL_MS = 6 * 3_600_000;
 const SEARCH_CACHE_TTL_MS = 2 * 3_600_000;
@@ -342,6 +350,14 @@ export class HybridYouTubeClient {
                   commentCount: rich.commentCount ?? v.commentCount,
                   description: rich.description || v.description,
                   tags: rich.tags.length > 0 ? rich.tags : v.tags,
+                  categoryId: rich.categoryId ?? v.categoryId,
+                  defaultLanguage: rich.defaultLanguage ?? v.defaultLanguage,
+                  madeForKids: rich.madeForKids ?? v.madeForKids,
+                  licensedContent: rich.licensedContent ?? v.licensedContent,
+                  license: rich.license ?? v.license,
+                  hasCaptions: rich.hasCaptions ?? v.hasCaptions,
+                  ageRestricted: rich.ageRestricted ?? v.ageRestricted,
+                  topicCategories: rich.topicCategories ?? v.topicCategories,
                   viewCount: Math.max(v.viewCount, rich.viewCount),
                 };
               });
@@ -351,6 +367,9 @@ export class HybridYouTubeClient {
                   apiRes.channel.subscriberCount ?? channel.subscriberCount,
                 totalViews: apiRes.channel.totalViews ?? channel.totalViews,
                 videoCount: apiRes.channel.videoCount ?? channel.videoCount,
+                madeForKids: apiRes.channel.madeForKids ?? channel.madeForKids,
+                topicCategories:
+                  apiRes.channel.topicCategories ?? channel.topicCategories,
               };
               sourceUsed = 'data_api';
             }
@@ -436,7 +455,9 @@ export class HybridYouTubeClient {
     const inWatchlist = await isChannelInWatchlist(channel.id, workspaceId);
 
     const enriched: EnrichedVideo[] = videos.map((video) => {
-      const outlier = computeVideoOutlierMetrics(video, videos);
+      const outlier = computeVideoOutlierMetrics(video, videos, undefined, {
+        channelSubscriberCount: channel.subscriberCount,
+      });
       const titlePatterns = extractTitlePatterns(video.title);
       const seoAudit = scoreVideoPackagingSeo(video);
       return {
@@ -459,6 +480,7 @@ export class HybridYouTubeClient {
         outlierScore: e.outlier.outlierScore,
       })),
     );
+    const strategy = buildChannelStrategyReport(enriched);
 
     return {
       channel,
@@ -467,6 +489,7 @@ export class HybridYouTubeClient {
       baselineShort,
       outlierHitRate,
       titleInsights,
+      strategy,
       sourceUsed,
       rssEnrichedCount,
       inWatchlist,
@@ -662,7 +685,12 @@ export class HybridYouTubeClient {
           null,
       };
 
-      const outlier = computeVideoOutlierMetrics(effectiveTarget, peerVideos);
+      const outlier = computeVideoOutlierMetrics(
+        effectiveTarget,
+        peerVideos,
+        undefined,
+        { channelSubscriberCount: pool?.channel.subscriberCount ?? null },
+      );
       if (outlier.outlierScore < filters.minOutlierScore) {
         continue;
       }
@@ -677,22 +705,24 @@ export class HybridYouTubeClient {
       });
     }
 
-    enrichedList.sort((a, b) => {
-      switch (filters.sortBy) {
-        case 'vph':
-          return b.outlier.viewsPerHour - a.outlier.viewsPerHour;
-        case 'views':
-          return b.video.viewCount - a.video.viewCount;
-        case 'recent': {
-          const ta = a.video.publishedAt ? Date.parse(a.video.publishedAt) : 0;
-          const tb = b.video.publishedAt ? Date.parse(b.video.publishedAt) : 0;
-          return tb - ta;
+    if (filters.sortBy !== 'relevance') {
+      enrichedList.sort((a, b) => {
+        switch (filters.sortBy) {
+          case 'vph':
+            return b.outlier.viewsPerHour - a.outlier.viewsPerHour;
+          case 'views':
+            return b.video.viewCount - a.video.viewCount;
+          case 'recent': {
+            const ta = a.video.publishedAt ? Date.parse(a.video.publishedAt) : 0;
+            const tb = b.video.publishedAt ? Date.parse(b.video.publishedAt) : 0;
+            return tb - ta;
+          }
+          case 'outlier':
+          default:
+            return b.outlier.outlierScore - a.outlier.outlierScore;
         }
-        case 'outlier':
-        default:
-          return b.outlier.outlierScore - a.outlier.outlierScore;
-      }
-    });
+      });
+    }
 
     return {
       query: filters.query,
@@ -790,7 +820,9 @@ export class HybridYouTubeClient {
       ? channelVideos.map((v) => (v.id === video!.id ? video! : v))
       : [video, ...channelVideos];
 
-    const outlier = computeVideoOutlierMetrics(video, poolWithTarget);
+    const outlier = computeVideoOutlierMetrics(video, poolWithTarget, undefined, {
+      channelSubscriberCount: channel?.subscriberCount ?? null,
+    });
     const titlePatterns = extractTitlePatterns(video.title);
     const seoAudit = scoreVideoPackagingSeo(video);
     const savedRecord = await getSavedOutlier(video.id, workspaceId);
@@ -825,6 +857,16 @@ export class HybridYouTubeClient {
       }
     }
 
+    const adSuitability = evaluateAdSuitabilityRisk({
+      title: video.title,
+      description: video.description,
+      tags: video.tags,
+      transcriptSegments: transcript.available ? transcript.segments : undefined,
+      madeForKids: video.madeForKids,
+      ageRestricted: video.ageRestricted,
+      topicCategories: video.topicCategories,
+    });
+
     const [snapshots, aiAnalyses] = await Promise.all([
       getVideoSnapshots(video.id),
       getAiAnalysesForVideo(video.id, workspaceId),
@@ -836,6 +878,7 @@ export class HybridYouTubeClient {
       transcript,
       aiAnalyses,
       savedRecord,
+      adSuitability,
     };
   }
 
@@ -846,6 +889,8 @@ export class HybridYouTubeClient {
       gl?: string;
       expandQuestions?: boolean;
       analyzeCompetition?: boolean;
+      includeTrends?: boolean;
+      channelContext?: KeywordChannelContext | null;
       youtubeApiKeyOverride?: string;
       workspaceId?: string;
     } = {},
@@ -861,38 +906,82 @@ export class HybridYouTubeClient {
     const workspaceId = options.workspaceId ?? 'default';
     const expandQuestions = options.expandQuestions !== false;
     const analyzeCompetition = options.analyzeCompetition !== false;
+    const includeTrends = options.includeTrends !== false;
 
-    const cacheKey = `kw:v1:${trimmed.toLowerCase()}:${hl}:${gl}:${expandQuestions}:${analyzeCompetition}`;
+    const attachPersonalized = (
+      competition: KeywordCompetitionResult | null,
+    ): KeywordCompetitionResult | null => {
+      if (!competition) return null;
+      if (
+        options.channelContext &&
+        (options.channelContext.subscriberCount !== null ||
+          options.channelContext.medianViewsLong !== null)
+      ) {
+        return {
+          ...competition,
+          personalizedScore: computePersonalizedKeywordScore(
+            competition.topVideos,
+            options.channelContext,
+          ),
+        };
+      }
+      return competition;
+    };
+
+    const cacheKey = `kw:v2:${trimmed.toLowerCase()}:${hl}:${gl}:${expandQuestions}:${analyzeCompetition}:${includeTrends}`;
     const cached = await getCached<KeywordResearchResult>(cacheKey);
     if (cached) {
+      const rehydrated = await rehydrateCompetitionSavedState(
+        cached.competition,
+        workspaceId,
+      );
       return {
         ...cached,
-        competition: await rehydrateCompetitionSavedState(
-          cached.competition,
-          workspaceId,
-        ),
+        competition: attachPersonalized(rehydrated),
       };
     }
 
-    const suggestions = await expandKeywordSuggestions(trimmed, {
-      hl,
-      gl,
-      expandQuestions,
-      includeAlphabet: true,
-    });
+    const trendsCacheKey = `trends:v1:${trimmed.toLowerCase()}:${hl}:${gl}`;
+    const [suggestions, cachedTrends] = await Promise.all([
+      expandKeywordSuggestions(trimmed, {
+        hl,
+        gl,
+        expandQuestions,
+        includeAlphabet: true,
+      }),
+      includeTrends
+        ? getCached<Awaited<ReturnType<typeof fetchYouTubeTrendsInterest>>>(
+            trendsCacheKey,
+          )
+        : Promise.resolve(null),
+    ]);
 
-    let competition = null;
+    let trends = cachedTrends;
+    if (includeTrends && !trends) {
+      trends = await fetchYouTubeTrendsInterest(trimmed, { hl, gl });
+      await setCached(
+        trendsCacheKey,
+        trends,
+        trends.available ? 12 * 3_600_000 : 30 * 60_000,
+      );
+    }
+
+    let competition: KeywordCompetitionResult | null = null;
     if (analyzeCompetition) {
+      // Preserve YouTube's native SERP ranking order (NOT sorted by global views)
       const searchRes = await this.searchNicheOutliers({
         query: trimmed,
         hl,
         gl,
         limit: 12,
-        sortBy: 'views',
+        sortBy: 'relevance',
         youtubeApiKeyOverride: options.youtubeApiKeyOverride,
         workspaceId,
       });
-      competition = computeKeywordCompetitionMetrics(trimmed, searchRes.videos);
+      competition = computeKeywordCompetitionMetrics(trimmed, searchRes.videos, {
+        suggestionsCount: suggestions.length,
+        trends,
+      });
     }
 
     const result: KeywordResearchResult = {
@@ -908,11 +997,16 @@ export class HybridYouTubeClient {
       cacheKey,
       {
         ...result,
-        competition: stripCompetitionSavedState(competition),
+        competition: stripCompetitionSavedState(
+          competition ? { ...competition, personalizedScore: null } : null,
+        ),
       },
       KEYWORD_CACHE_TTL_MS,
     );
-    return result;
+    return {
+      ...result,
+      competition: attachPersonalized(competition),
+    };
   }
 
   async runVideoAiAnalysis(input: {
@@ -991,11 +1085,42 @@ export class HybridYouTubeClient {
       ...(input.modelOverride ? { model: input.modelOverride } : {}),
       ...(input.baseUrlOverride ? { baseUrl: input.baseUrlOverride } : {}),
     });
+
+    // Enrich AI Studio prompt with cached/live Retention Heatmap, Comment Idea Miner, and Channel top titles
+    let heatmap: VideoHeatmapResult | null = null;
+    let comments: CommentMiningResult | null = null;
+    let channelTopTitles: string[] = [];
+
+    if (input.task !== 'thumbnail_audit') {
+      const [hmRes, cmRes, chVideos] = await Promise.all([
+        this.getVideoHeatmap(detail.enriched.video.id, {
+          youtubeApiKeyOverride: input.youtubeApiKeyOverride,
+          workspaceId,
+        }).catch(() => null),
+        this.mineVideoComments(detail.enriched.video.id, {
+          limit: 40,
+          youtubeApiKeyOverride: input.youtubeApiKeyOverride,
+          workspaceId,
+        }).catch(() => null),
+        detail.enriched.video.channelId
+          ? getVideosByChannelId(detail.enriched.video.channelId).catch(() => [])
+          : Promise.resolve([]),
+      ]);
+      heatmap = hmRes;
+      comments = cmRes;
+      channelTopTitles = chVideos
+        .slice()
+        .sort((a, b) => b.viewCount - a.viewCount)
+        .slice(0, 8)
+        .map((v) => v.title);
+    }
+
     const built = buildAiPromptForTask(
       input.task,
       detail.enriched,
       detail.transcript,
       input.userNiche,
+      { heatmap, comments, channelTopTitles },
     );
 
     let imageBase64: string | undefined;
@@ -1021,6 +1146,7 @@ export class HybridYouTubeClient {
       userPrompt: built.userPrompt,
       imageBase64,
       imageMimeType,
+      jsonMode: true,
     });
 
     const structured = parseStructuredAiResponse(completion.text);
@@ -1113,7 +1239,9 @@ export class HybridYouTubeClient {
       if (vids.length === 0) continue;
       for (const v of vids) {
         allIds.push(v.id);
-        const outlier = computeVideoOutlierMetrics(v, vids);
+        const outlier = computeVideoOutlierMetrics(v, vids, undefined, {
+          channelSubscriberCount: channel?.subscriberCount ?? null,
+        });
         if (outlier.outlierScore >= minOutlierScore) {
           allOutliers.push({
             video: v,
@@ -1201,7 +1329,7 @@ export class HybridYouTubeClient {
 
     const breakdown = await this.getChannelBreakdown(rawInput, {
       limit: 30,
-      includeShorts: false,
+      includeShorts: true,
       forceRefresh: options.forceRefresh,
       hl,
       gl,
@@ -1222,6 +1350,7 @@ export class HybridYouTubeClient {
             highSimilarityPairsCount: 0,
             comparedCount: 0,
             sampledCount: 0,
+            topSimilarPairs: [],
           };
 
     const transcriptTargets =
@@ -1256,24 +1385,39 @@ export class HybridYouTubeClient {
         ...(options.modelOverride ? { model: options.modelOverride } : {}),
         ...(options.baseUrlOverride ? { baseUrl: options.baseUrlOverride } : {}),
       });
+      const canAttachGrid =
+        options.includeThumbnails !== false &&
+        supportsVisionModel(aiConfig.provider, aiConfig.model);
+      const contactSheet = canAttachGrid
+        ? await buildThumbnailContactSheetBase64(analysisPool.slice(0, 9)).catch(
+            () => null,
+          )
+        : null;
       const openers = transcripts
         .filter((t) => t.transcript.available && t.transcript.fullText)
         .map((t) => t.transcript.fullText.slice(0, 320));
-      const built = buildDemonetizationAiPrompt(
-        audit,
-        analysisPool.map((v) => v.title),
-        openers,
+      const { completion } = await runAiCompletionWithVisionFallback(
+        {
+          provider: aiConfig.provider,
+          model: aiConfig.model,
+          apiKey: aiConfig.apiKey,
+          baseUrl: aiConfig.baseUrl,
+          strictSsrf: options.strictSsrf,
+          allowLocalOllama: options.allowLocalOllama,
+          jsonMode: true,
+        },
+        {
+          imageBase64: contactSheet?.base64,
+          imageMimeType: contactSheet?.mimeType,
+          buildPrompts: (hasVisualGrid) =>
+            buildDemonetizationAiPrompt(
+              audit,
+              analysisPool.map((v) => v.title),
+              openers,
+              { hasVisualGrid },
+            ),
+        },
       );
-      const completion = await runAiCompletion({
-        provider: aiConfig.provider,
-        model: aiConfig.model,
-        apiKey: aiConfig.apiKey,
-        baseUrl: aiConfig.baseUrl,
-        strictSsrf: options.strictSsrf,
-        allowLocalOllama: options.allowLocalOllama,
-        systemPrompt: built.systemPrompt,
-        userPrompt: built.userPrompt,
-      });
       const parsed = parseStructuredAiResponse(completion.text);
       if ('reviewerPerspective' in parsed) {
         audit = attachDemonetizationAiReview(

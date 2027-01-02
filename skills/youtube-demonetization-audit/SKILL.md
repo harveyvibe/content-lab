@@ -17,7 +17,7 @@ Use this workflow when a creator asks whether their channel—or a niche/competi
 6. **Lack of Author Opinion / AI Clichés**: Neutral, opinion-less summaries packed with generic LLM filler phrases.
 7. **Low Format Diversity**: Running only 1–2 video formats instead of rotating 5–10 distinct styles.
 8. **Weak Brand Identity**: Missing handle/bio/banner, generic keyword-stuffed channel name, and no recurring host or character persona.
-9. **Stock AI Voice & Zero Human Presence**: Unedited default TTS voices and zero human touch or recognizable brand identity.
+9. **Reused Content, YMYL & Synthetic Risk**: Empirical checks for compilation/reupload cues, YMYL finance/health/legal topics, synthetic media indicators, and YouTube metadata flags.
 
 ## Recommended Workflow (via Content Lab MCP)
 

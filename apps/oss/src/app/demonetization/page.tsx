@@ -10,6 +10,7 @@ import {
   Copy,
   ExternalLink,
   FolderKanban,
+  HelpCircle,
   ImagePlus,
   Loader2,
   PlaneTakeoff,
@@ -126,7 +127,15 @@ function verdictBadgeMeta(verdict: DemonetizationVerdict) {
   }
 }
 
-function signalStatusBadge(status: RiskLevel) {
+function signalStatusBadge(status: RiskLevel, dataQuality?: string) {
+  if (dataQuality === 'insufficient') {
+    return {
+      label: 'Not measured',
+      cls: 'border-cl-border bg-cl-surface-subtle text-cl-ink-secondary',
+      bar: 'bg-cl-border',
+      Icon: HelpCircle,
+    };
+  }
   if (status === 'high_risk') {
     return {
       label: 'Red Flag',
@@ -862,7 +871,8 @@ function DemonetizationAuditInner() {
               </h2>
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {result.signals.map((sig) => {
-                  const badge = signalStatusBadge(sig.status);
+                  const isUnmeasured = sig.dataQuality === 'insufficient';
+                  const badge = signalStatusBadge(sig.status, sig.dataQuality);
                   const StatusIcon = badge.Icon;
                   return (
                     <div
@@ -885,12 +895,16 @@ function DemonetizationAuditInner() {
                           <span className="font-medium text-cl-ink">
                             {sig.metricValue}
                           </span>
-                          <span>Risk {sig.riskScore}/100</span>
+                          <span>
+                            {isUnmeasured ? 'Not measured' : `Risk ${sig.riskScore}/100`}
+                          </span>
                         </div>
                         <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-cl-border">
                           <div
                             className={`h-full rounded-full ${badge.bar}`}
-                            style={{ width: `${Math.max(5, sig.riskScore)}%` }}
+                            style={{
+                              width: `${isUnmeasured ? 0 : Math.max(5, sig.riskScore)}%`,
+                            }}
                           />
                         </div>
                         <p className="mt-3 leading-relaxed text-cl-ink-secondary">
@@ -1199,7 +1213,8 @@ function DemonetizationAuditInner() {
 
             <div className="grid gap-3 text-xs md:grid-cols-2 lg:grid-cols-3">
               {ppResult.checks.map((chk) => {
-                const badge = signalStatusBadge(chk.status);
+                const isUnmeasured = chk.dataQuality === 'insufficient';
+                const badge = signalStatusBadge(chk.status, chk.dataQuality);
                 const Icon = badge.Icon;
                 return (
                   <div
@@ -1217,7 +1232,9 @@ function DemonetizationAuditInner() {
                       </span>
                     </div>
                     <div className="mt-2 font-mono text-[11px] text-cl-accent-ink">
-                      {chk.metricValue} (risk {chk.riskScore}/100)
+                      {isUnmeasured
+                        ? `${chk.metricValue} (not measured)`
+                        : `${chk.metricValue} (risk ${chk.riskScore}/100)`}
                     </div>
                     <p className="mt-2 text-cl-ink-secondary">{chk.evidence}</p>
                     <p className="mt-2 text-[11px] text-cl-ink">

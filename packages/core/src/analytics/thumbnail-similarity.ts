@@ -13,6 +13,11 @@ export interface ThumbnailSimilaritySummary {
   highSimilarityPairsCount: number;
   comparedCount: number;
   sampledCount: number;
+  topSimilarPairs: Array<{
+    videoAId: string;
+    videoBId: string;
+    similarity: number;
+  }>;
 }
 
 export function computeDHashFromRgba(
@@ -122,7 +127,7 @@ export function computeCombinedThumbnailSimilarity(
 ): number {
   const dhashSim = computeDHashSimilarity(a.dhash, b.dhash);
   const histSim = computeCosineSimilarity(a.histogram, b.histogram);
-  return 0.45 * dhashSim + 0.55 * histSim;
+  return 0.72 * dhashSim + 0.28 * histSim;
 }
 
 export function computePairwiseThumbnailSimilarity(
@@ -135,6 +140,7 @@ export function computePairwiseThumbnailSimilarity(
       highSimilarityPairsCount: 0,
       comparedCount: 0,
       sampledCount: samples.length,
+      topSimilarPairs: [],
     };
   }
 
@@ -142,6 +148,12 @@ export function computePairwiseThumbnailSimilarity(
   let maxSim = 0;
   let highCount = 0;
   let comparedCount = 0;
+  const round3 = (n: number) => Math.round(n * 1000) / 1000;
+  const candidatePairs: Array<{
+    videoAId: string;
+    videoBId: string;
+    similarity: number;
+  }> = [];
 
   for (let i = 0; i < samples.length; i += 1) {
     for (let j = i + 1; j < samples.length; j += 1) {
@@ -152,17 +164,28 @@ export function computePairwiseThumbnailSimilarity(
       sum += combined;
       if (combined > maxSim) maxSim = combined;
       if (combined >= 0.78) highCount += 1;
+      if (combined >= 0.68) {
+        candidatePairs.push({
+          videoAId: sA.videoId,
+          videoBId: sB.videoId,
+          similarity: round3(combined),
+        });
+      }
       comparedCount += 1;
     }
   }
 
-  const round3 = (n: number) => Math.round(n * 1000) / 1000;
+  const topSimilarPairs = candidatePairs
+    .sort((a, b) => b.similarity - a.similarity)
+    .slice(0, 5);
+
   return {
     avgSimilarity: comparedCount > 0 ? round3(sum / comparedCount) : null,
     maxPairSimilarity: comparedCount > 0 ? round3(maxSim) : null,
     highSimilarityPairsCount: highCount,
     comparedCount,
     sampledCount: samples.length,
+    topSimilarPairs,
   };
 }
 

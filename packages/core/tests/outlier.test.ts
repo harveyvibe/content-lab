@@ -144,4 +144,50 @@ describe('analytics/outlier', () => {
     expect(weak.score).toBeLessThan(40);
     expect(weak.grade).toBe('D');
   });
+
+  it('age-normalizes fresh early breakouts (24h/48h) while preserving rawOutlierScore and ignoring <6h or >=7d', () => {
+    const now = new Date('2026-12-16T12:00:00.000Z');
+    const maturePeers: VideoRecord[] = Array.from({ length: 10 }, (_, i) =>
+      makeVideo(`mp${i}`, 50_000, 14 + i * 7),
+    );
+
+    const fresh24h = makeVideo('fresh24', 25_000, 1); // 24h, 0.5x raw, 10x+ velocity
+    const m24 = computeVideoOutlierMetrics(
+      fresh24h,
+      [fresh24h, ...maturePeers],
+      now,
+      { channelSubscriberCount: 10_000 },
+    );
+    expect(m24.rawOutlierScore).toBe(0.5);
+    expect(m24.ageNormalized).toBe(true);
+    expect(m24.outlierScore).toBeGreaterThan(1.0);
+    expect(m24.outlierScore).toBeLessThanOrEqual(1.25); // 2.5x cap under 48h
+    expect(m24.viewsToSubsRatio).toBe(2.5);
+    expect(m24.tier).not.toBe('underperforming');
+
+    const fresh3d = makeVideo('fresh3d', 40_000, 3); // 72h, 0.8x raw
+    const m3d = computeVideoOutlierMetrics(
+      fresh3d,
+      [fresh3d, ...maturePeers],
+      now,
+    );
+    expect(m3d.rawOutlierScore).toBe(0.8);
+    expect(m3d.ageNormalized).toBe(true);
+    expect(m3d.outlierScore).toBeGreaterThan(1.0);
+
+    // <6h must NOT inflate
+    const tooNew: VideoRecord = {
+      ...makeVideo('tooNew', 10_000, 1),
+      publishedAt: new Date(now.getTime() - 2 * 3_600_000).toISOString(),
+    };
+    const mNew = computeVideoOutlierMetrics(tooNew, [tooNew, ...maturePeers], now);
+    expect(mNew.ageNormalized).toBe(false);
+    expect(mNew.outlierScore).toBe(mNew.rawOutlierScore);
+
+    // >=7d must NOT inflate
+    const old10d = makeVideo('old10d', 25_000, 10);
+    const mOld = computeVideoOutlierMetrics(old10d, [old10d, ...maturePeers], now);
+    expect(mOld.ageNormalized).toBe(false);
+    expect(mOld.outlierScore).toBe(0.5);
+  });
 });

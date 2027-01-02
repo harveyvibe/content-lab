@@ -182,7 +182,7 @@ describe('analytics/pre-publish & YPP Shield Pro persistence', () => {
     expect(res.closestThumbnailMatch?.videoId).toBe('vidslop0000');
     expect(res.closestThumbnailMatch?.similarity).toBeGreaterThanOrEqual(0.95);
     expect(res.closestTitleMatch?.videoId).toBe('vidslop0000');
-    expect(res.checks).toHaveLength(5);
+    expect(res.checks).toHaveLength(6);
   });
 
   it('clears a differentiated draft with fresh thumbnail, title, human stance & varied runtime', () => {
@@ -344,5 +344,81 @@ describe('analytics/pre-publish & YPP Shield Pro persistence', () => {
 
     expect(await removePortfolioChannel(channel.id)).toBe(true);
     expect(await listPortfolioChannels()).toHaveLength(0);
+  });
+
+  it('excludes omitted optional thumbnail/script from Flight Score and flags first-15s Yellow-Dollar profanity', () => {
+    const now = new Date('2026-12-16T12:00:00.000Z');
+    const channel: ChannelSummary = {
+      id: 'UCppv200000000000000001',
+      handle: '@CleanTech',
+      title: 'Clean Tech',
+      description: 'Original hardware testing and deep engineering tutorials.',
+      avatarUrl: null,
+      bannerUrl: 'https://example.com/banner.jpg',
+      subscriberCount: 50_000,
+      totalViews: 1_500_000,
+      videoCount: 40,
+      country: 'US',
+      medianViewsLong: 25_000,
+      medianViewsShort: null,
+      medianVphLong: 150,
+      fetchedAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    };
+    const recentVideos = [
+      makeVideo('pv1', 'Why PostgreSQL Vacuum Stalls', 420, 4),
+      makeVideo('pv2', 'Testing Solar Panels in Winter', 860, 11),
+      makeVideo('pv3', 'Linux Kernel Tuning Basics', 1200, 18),
+      makeVideo('pv4', 'Inside NVMe Wear Leveling', 610, 25),
+      makeVideo('pv5', 'Comparing 3 Budget Microphones', 540, 33),
+    ];
+
+    const titleOnly = evaluatePrePublishFlightCheck({
+      channel,
+      recentVideos,
+      recentTranscripts: [],
+      draftTitle: 'I Built a Quiet Home Rack That Uses Only 30 Watts',
+      now,
+    });
+    const thumbCheck = titleOnly.checks.find((c) => c.id === 'thumbnail_similarity')!;
+    const scriptCheck = titleOnly.checks.find((c) => c.id === 'script_originality')!;
+    const titleAdCheck = titleOnly.checks.find((c) => c.id === 'ad_suitability')!;
+    expect(thumbCheck.dataQuality).toBe('insufficient');
+    expect(thumbCheck.riskScore).toBe(0);
+    expect(scriptCheck.dataQuality).toBe('insufficient');
+    expect(scriptCheck.riskScore).toBe(0);
+    expect(titleAdCheck.dataQuality).toBe('insufficient');
+    expect(titleAdCheck.riskScore).toBe(0);
+    expect(titleOnly.checks).toHaveLength(6);
+    expect(titleOnly.coverageSummary).toContain('3/6');
+    expect(titleOnly.verdict).toBe('clear_for_takeoff');
+
+    const profaneDraft = evaluatePrePublishFlightCheck({
+      channel,
+      recentVideos,
+      recentTranscripts: [],
+      draftTitle: 'My Honest Review of the New Mini Server',
+      draftScript:
+        'This fucking box arrived completely broken and I am going to tear it apart today with real tests.',
+      now,
+    });
+    const adCheck = profaneDraft.checks.find((c) => c.id === 'ad_suitability')!;
+    expect(adCheck.status).toBe('warning');
+    expect(profaneDraft.adSuitability?.monetizationForecast).toBe('yellow_limited_ads');
+    expect(profaneDraft.adSuitability?.flags[0]?.location).toBe('first_15s');
+
+    const yellowLowPenalty = evaluatePrePublishFlightCheck({
+      channel,
+      recentVideos,
+      recentTranscripts: [],
+      draftTitle: 'Full Movie HD (No Commentary)',
+      now,
+    });
+    const yCheck = yellowLowPenalty.checks.find((c) => c.id === 'ad_suitability')!;
+    expect(yCheck.riskScore).toBe(30);
+    expect(yCheck.status).toBe('warning');
+    expect(yellowLowPenalty.adSuitability?.monetizationForecast).toBe('yellow_limited_ads');
+    expect(yellowLowPenalty.verdict).not.toBe('clear_for_takeoff');
+    expect(yellowLowPenalty.actionChecklist.join(' ')).not.toMatch(/Ready to publish/i);
   });
 });

@@ -17,6 +17,7 @@ export interface AiCompletionRequest extends AiPolicyOptions {
   imageMimeType?: string;
   temperature?: number;
   maxTokens?: number;
+  jsonMode?: boolean;
 }
 
 export interface AiCompletionResponse {
@@ -40,6 +41,72 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<AiProviderId, string> = {
   ollama: 'llama3.2',
   custom: 'gpt-4o-mini',
 };
+
+const MULTIMODAL_MODEL_PATTERN =
+  /gemini|claude-(?:3|4|5|sonnet|opus|haiku)|gpt-(?:4o|4\.1|4-turbo|4-vision|5)|(?:^|[/:_-])o(?:1|3|4)(?:$|[/:_-])(?!mini)|qwen[\d.]*[-_]?vl|llama[\d.]*[-_]?vision|pixtral|llava|bakllava|minicpm-v|moondream|gemma-?3|mistral-small-?3\.1/i;
+
+export function supportsVisionModel(
+  provider: AiProviderId,
+  model: string,
+): boolean {
+  const m = model.trim().toLowerCase();
+  if (!m) return false;
+  if (provider === 'gemini') {
+    return /^gemini/i.test(m) && !m.includes('embedding');
+  }
+  if (provider === 'anthropic') {
+    return /^claude-(?:3|4|5|sonnet|opus|haiku)/i.test(m);
+  }
+  if (provider === 'openai') {
+    if (m.startsWith('o1-mini') || m.startsWith('gpt-3.5')) return false;
+    return /^(?:gpt-(?:4o|4\.1|4-turbo|4-vision|5)|o(?:1|3|4)(?:$|[-_]))/i.test(m);
+  }
+  // OpenRouter, Ollama, and custom OpenAI-compatible endpoints vary widely;
+  // require an explicit multimodal model identifier.
+  return MULTIMODAL_MODEL_PATTERN.test(m);
+}
+
+export async function runAiCompletionWithVisionFallback(
+  req: Omit<AiCompletionRequest, 'systemPrompt' | 'userPrompt' | 'imageBase64' | 'imageMimeType'>,
+  options: {
+    imageBase64?: string;
+    imageMimeType?: string;
+    buildPrompts: (hasVisualGrid: boolean) => {
+      systemPrompt: string;
+      userPrompt: string;
+    };
+    completeFn?: (request: AiCompletionRequest) => Promise<AiCompletionResponse>;
+  },
+): Promise<{ completion: AiCompletionResponse; usedVisualGrid: boolean }> {
+  const complete = options.completeFn ?? runAiCompletion;
+  const canUseVision =
+    Boolean(options.imageBase64) &&
+    supportsVisionModel(req.provider, req.model);
+
+  if (canUseVision) {
+    try {
+      const built = options.buildPrompts(true);
+      const completion = await complete({
+        ...req,
+        systemPrompt: built.systemPrompt,
+        userPrompt: built.userPrompt,
+        imageBase64: options.imageBase64,
+        imageMimeType: options.imageMimeType,
+      });
+      return { completion, usedVisualGrid: true };
+    } catch {
+      // Retry without image if the provider/proxy rejects multimodal payloads
+    }
+  }
+
+  const fallbackBuilt = options.buildPrompts(false);
+  const completion = await complete({
+    ...req,
+    systemPrompt: fallbackBuilt.systemPrompt,
+    userPrompt: fallbackBuilt.userPrompt,
+  });
+  return { completion, usedVisualGrid: false };
+}
 
 export function resolveAiConfig(
   settings: StoredSettings,
@@ -206,20 +273,28 @@ async function callOpenAiCompatible(
     headers['X-Title'] = 'Content Lab';
   }
 
+  const body: Record<string, unknown> = {
+    model: req.model,
+    temperature: req.temperature ?? 0.4,
+    max_tokens: req.maxTokens ?? 3200,
+    messages: [
+      { role: 'system', content: req.systemPrompt },
+      { role: 'user', content: userContent },
+    ],
+  };
+  if (
+    req.jsonMode &&
+    (req.provider === 'openai' || req.provider === 'openrouter')
+  ) {
+    body.response_format = { type: 'json_object' };
+  }
+
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers,
     signal,
     redirect: req.strictSsrf ? 'error' : 'follow',
-    body: JSON.stringify({
-      model: req.model,
-      temperature: req.temperature ?? 0.4,
-      max_tokens: req.maxTokens ?? 1800,
-      messages: [
-        { role: 'system', content: req.systemPrompt },
-        { role: 'user', content: userContent },
-      ],
-    }),
+    body: JSON.stringify(body),
   });
 
   if (!res.ok) {
@@ -267,7 +342,7 @@ async function callAnthropic(
     },
     body: JSON.stringify({
       model: req.model,
-      max_tokens: req.maxTokens ?? 1800,
+      max_tokens: req.maxTokens ?? 3200,
       temperature: req.temperature ?? 0.4,
       system: req.systemPrompt,
       messages: [{ role: 'user', content: contentBlocks }],
@@ -310,6 +385,14 @@ async function callGemini(
     });
   }
 
+  const generationConfig: Record<string, unknown> = {
+    temperature: req.temperature ?? 0.4,
+    maxOutputTokens: req.maxTokens ?? 4096,
+  };
+  if (req.jsonMode) {
+    generationConfig.responseMimeType = 'application/json';
+  }
+
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(req.model)}:generateContent?key=${encodeURIComponent(req.apiKey)}`;
   const res = await fetch(url, {
     method: 'POST',
@@ -318,10 +401,7 @@ async function callGemini(
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: req.systemPrompt }] },
       contents: [{ role: 'user', parts }],
-      generationConfig: {
-        temperature: req.temperature ?? 0.4,
-        maxOutputTokens: req.maxTokens ?? 2048,
-      },
+      generationConfig,
     }),
   });
 
