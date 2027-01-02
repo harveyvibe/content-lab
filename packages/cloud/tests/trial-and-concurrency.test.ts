@@ -321,13 +321,78 @@ describe('lifetime trial quotas & atomic concurrency guard', () => {
       expect(yppToolRow?.creditsUsed).toBe(15);
       expect(analytics.proFairUse.monthlyUsedCredits).toBe(35);
 
-      // Account & workspace deletion removes workspace rows cleanly
+      // YPP audit with includeAiReview=true must count toward the daily AI cap (20 + 12 = 32 > 25)
+      const aiAudit = await executeGatewayTool({
+        toolId: 'ypp.audit_channel',
+        input: { channel: '@Fireship', includeAiReview: true },
+        transport: 'web',
+        workspaceId: ws.id,
+        enforceBilling: true,
+        handlerOverride: async () => ({ data: { overallRiskScore: 12 } }),
+      });
+      expect(aiAudit.ok).toBe(false);
+      expect(aiAudit.status).toBe(429);
+      expect(aiAudit.code).toBe('PRO_FAIR_USE_LIMIT');
+
+      // Account & workspace deletion removes workspace, auth, and Creator Desk rows cleanly
       await createGatewayApiKey(ws.id, 'Temp Key');
       await upsertByokVaultSecret(ws.id, 'openai', 'sk-temp-delete');
+      const { getRawLibsqlClient } = await import('@content-lab/core');
+      const raw = getRawLibsqlClient();
+      const nowIso = new Date().toISOString();
+      await raw.execute({
+        sql: `INSERT OR IGNORE INTO user (id, name, email, email_verified, created_at, updated_at) VALUES (?, 'Fair User', 'fair@example.com', 0, ?, ?);`,
+        args: ['u_pro_fair', Date.now(), Date.now()],
+      });
+      await raw.execute({
+        sql: `INSERT INTO session (id, expires_at, token, created_at, updated_at, user_id) VALUES (?, ?, ?, ?, ?, ?);`,
+        args: ['sess_fair', Date.now() + 60_000, 'tok_fair', Date.now(), Date.now(), 'u_pro_fair'],
+      });
+      await raw.execute({
+        sql: `INSERT INTO saved_outliers (workspace_id, video_id, channel_id, outlier_score, notes, tags_json, saved_at) VALUES (?, 'vid_fair', 'UCfair', 3.0, 'n', '[]', ?);`,
+        args: [ws.id, nowIso],
+      });
+      await raw.execute({
+        sql: `INSERT INTO creator_records (workspace_id, id, revision, updated, body) VALUES (?, 'rec_fair', 1, ?, '{}');`,
+        args: [ws.id, Date.now()],
+      });
+
       const delRes = await deleteUserAccountAndWorkspace(ws.id, 'u_pro_fair');
       expect(delRes.deleted).toBe(true);
       expect(await listGatewayApiKeys(ws.id)).toHaveLength(0);
       expect(await listByokVaultSecrets(ws.id)).toHaveLength(0);
+      expect((await raw.execute({ sql: 'SELECT id FROM user WHERE id = ?;', args: ['u_pro_fair'] })).rows).toHaveLength(0);
+      expect((await raw.execute({ sql: 'SELECT id FROM session WHERE user_id = ?;', args: ['u_pro_fair'] })).rows).toHaveLength(0);
+      expect((await raw.execute({ sql: 'SELECT id FROM saved_outliers WHERE workspace_id = ?;', args: [ws.id] })).rows).toHaveLength(0);
+      expect((await raw.execute({ sql: 'SELECT id FROM creator_records WHERE workspace_id = ?;', args: [ws.id] })).rows).toHaveLength(0);
+
+      // Concurrent Pro calls cannot overshoot the daily AI fair-use cap
+      const wsConc = await ensureUserWorkspace('u_pro_conc', 'Pro Conc', 'ip_conc');
+      await setWorkspaceProStatus(
+        wsConc.id,
+        new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      );
+      process.env.CONTENT_LAB_PRO_MONTHLY_CREDITS = '200';
+      process.env.CONTENT_LAB_PRO_DAILY_AI_CREDITS = '25';
+      const parallel = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          executeGatewayTool({
+            toolId: 'ai.analyze_outlier',
+            input: { video: 'dQw4w9WgXcQ', task: 'outlier_breakdown' },
+            transport: 'web',
+            workspaceId: wsConc.id,
+            enforceBilling: true,
+            handlerOverride: async () => {
+              await new Promise((r) => setTimeout(r, 25));
+              return { data: { summary: 'ok' } };
+            },
+          }),
+        ),
+      );
+      const passed = parallel.filter((r) => r.ok);
+      const denied = parallel.filter((r) => !r.ok && r.code === 'PRO_FAIR_USE_LIMIT');
+      expect(passed).toHaveLength(1);
+      expect(denied).toHaveLength(5);
     } finally {
       if (prevMonthly === undefined) {
         delete process.env.CONTENT_LAB_PRO_MONTHLY_CREDITS;

@@ -122,13 +122,12 @@ export default function PrivacyPage() {
               7. YouTube Data Retention (30-Day Rule) &amp; Account Deletion
             </h2>
             <p className="mt-1.5 text-xs leading-relaxed">
-              Public YouTube metadata caches (such as channel stats, video
-              snapshots, and search results) are refreshed or automatically
-              purged within <strong>30 calendar days</strong> in accordance with
-              YouTube API Services policies. Encrypted YouTube OAuth tokens and
-              connected channel analytics data are deleted immediately when you
-              disconnect your channel in Content Lab (or within 7 days of
-              revoking access from your{' '}
+              Public YouTube metadata caches expire via read TTL and can be
+              purged with our <code>purgeStaleYouTubeData(28)</code> maintenance
+              helper (automated background purging is not yet scheduled).
+              Encrypted YouTube OAuth tokens and connected channel reports are
+              deleted immediately when you disconnect your channel in Creator
+              Desk. If you revoke access in your{' '}
               <a
                 href="https://myaccount.google.com/permissions"
                 target="_blank"
@@ -137,8 +136,11 @@ export default function PrivacyPage() {
               >
                 Google Account permissions
               </a>
-              ). You can permanently delete your Content Lab account and all
-              associated workspace data at any time from{' '}
+              , the connection is marked <code>reconnect_required</code> until
+              you disconnect it or delete your account. You can permanently
+              delete your Content Lab account (once any active Creator Pro
+              subscription period has ended) and all associated workspace data
+              at any time from{' '}
               <Link
                 href="/account"
                 className="font-medium text-cl-accent underline hover:opacity-80"

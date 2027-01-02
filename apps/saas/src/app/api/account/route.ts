@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import {
   deleteUserAccountAndWorkspace,
+  getWorkspace,
   resolveSaasRequestContext,
 } from '@content-lab/cloud';
 import { ensureSaasReady } from '@/lib/cloud-init';
@@ -43,6 +44,20 @@ export async function DELETE(req: NextRequest) {
             'Confirmation required. Send { "confirm": "DELETE" } to permanently delete your account and workspace data.',
         },
         { status: 400 },
+      );
+    }
+
+    const ws = await getWorkspace(auth.ctx.workspaceId);
+    const proExpiresMs = ws.proExpiresAt ? Date.parse(ws.proExpiresAt) : Number.NaN;
+    if (ws.plan === 'pro' && Number.isFinite(proExpiresMs) && proExpiresMs > Date.now()) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'ACTIVE_SUBSCRIPTION',
+          error:
+            'Your Creator Pro subscription is still active. Cancel it in Billing and wait until the current billing period ends before deleting your account.',
+        },
+        { status: 409 },
       );
     }
 

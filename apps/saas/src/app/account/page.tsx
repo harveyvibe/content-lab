@@ -475,18 +475,17 @@ export default function AccountPage() {
                     Connected YouTube Channel
                   </h2>
                   <p className="mt-1 max-w-xl text-xs leading-relaxed text-cl-ink-secondary">
-                    Connect your YouTube Studio account via read-only Google
-                    OAuth to unlock verified YPP watch-hour progress, real
-                    retention &amp; traffic analytics, and channel-aware AI
-                    Coach advice. Disconnect anytime.
+                    Connect your YouTube channel via read-only Google OAuth in
+                    Creator Desk to review reach, retention, and weekly
+                    production briefs. Disconnect anytime.
                   </p>
                 </div>
               </div>
               <Link
-                href="/my-channel"
+                href="/creator"
                 className="inline-flex items-center gap-1.5 rounded-xl border border-cl-border-strong bg-cl-surface px-4 py-2.5 text-xs font-semibold text-cl-ink transition-colors hover:bg-cl-surface-subtle"
               >
-                Manage YouTube Connection
+                Open Creator Desk
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </div>
@@ -510,7 +509,9 @@ export default function AccountPage() {
                     Permanently delete your Content Lab account, active
                     sessions, workspace, API tokens, encrypted BYOK vault keys,
                     connected YouTube OAuth tokens, saved videos, watchlists,
-                    audits, AI Coach threads, and usage logs. This action cannot
+                    audits, AI Coach threads, and usage logs. Active Creator Pro
+                    subscriptions must be cancelled and past their billing
+                    period end before deleting your account. This action cannot
                     be undone.
                   </p>
                 </div>

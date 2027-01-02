@@ -91,6 +91,7 @@ export interface ReservedExecutionHandle {
   workspace: GatewayWorkspaceRecord;
   toolId?: string;
   ledgerCommitted?: boolean;
+  proReservationLogId?: number;
 }
 
 function mapRawWorkspaceRow(
@@ -723,6 +724,7 @@ export async function reserveWorkspaceExecution(input: {
   hasVaultOrLocalByok: boolean;
   allowFreeQuota: boolean;
   isFreeAction?: boolean;
+  isAiTool?: boolean;
 }): Promise<
   | { ok: true; reservation: ReservedExecutionHandle }
   | { ok: false; status: 402 | 429; code: string; error: string }
@@ -761,40 +763,135 @@ export async function reserveWorkspaceExecution(input: {
     Date.parse(ws.proExpiresAt!) > Date.now();
 
   if (isProActive) {
-    const price = Math.max(0, Math.round(input.priceUsdMicros));
-    const fairUse = await getProFairUseStatus(ws.id);
-    const monthlyBudgetMicros = creditsToMicros(fairUse.monthlyBudgetCredits);
-    const monthlyUsedMicros = creditsToMicros(fairUse.monthlyUsedCredits);
-    const dailyAiBudgetMicros = creditsToMicros(fairUse.dailyAiBudgetCredits);
-    const dailyAiUsedMicros = creditsToMicros(fairUse.dailyAiUsedCredits);
-    const aiTool = isProAiTool(input.toolId);
+    const raw = getRawLibsqlClient();
+    const nowDate = new Date();
+    const nowIso = nowDate.toISOString();
+    const periodStartIso = new Date(
+      Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), 1, 0, 0, 0, 0),
+    ).toISOString();
+    const todayStartIso = `${nowIso.slice(0, 10)}T00:00:00.000Z`;
+    const effectiveAiTool = Boolean(input.isAiTool) || isProAiTool(input.toolId);
+    const effectiveLogToolId =
+      input.toolId === 'ypp.audit_channel' && effectiveAiTool
+        ? 'ypp.ai_review'
+        : input.toolId;
+    const price = Math.max(
+      0,
+      Math.round(
+        effectiveLogToolId !== input.toolId
+          ? (TOOL_PRICING_BY_ID[effectiveLogToolId]?.priceUsdMicros ??
+              input.priceUsdMicros)
+          : input.priceUsdMicros,
+      ),
+    );
+    const monthlyBudgetMicros = resolveProMonthlyBudgetMicros();
+    const dailyAiBudgetMicros = resolveProDailyAiBudgetMicros();
 
-    if (monthlyUsedMicros + price > monthlyBudgetMicros) {
-      return {
-        ok: false,
-        status: 429,
-        code: 'PRO_FAIR_USE_LIMIT',
-        error: `Creator Pro monthly fair-use budget reached (${fairUse.monthlyUsedCredits.toLocaleString('en-US')} / ${fairUse.monthlyBudgetCredits.toLocaleString('en-US')} credits this month). Add a personal BYOK key in Account -> Developer API or wait for next month's reset.`,
-      };
-    }
+    const isBusyError = (err: unknown): boolean => {
+      const code = (err as { code?: unknown } | null)?.code;
+      const msg = err instanceof Error ? err.message : String(err);
+      return (
+        code === 'SQLITE_BUSY' || /SQLITE_BUSY|database is locked/i.test(msg)
+      );
+    };
 
-    if (aiTool && dailyAiUsedMicros + price > dailyAiBudgetMicros) {
-      return {
-        ok: false,
-        status: 429,
-        code: 'PRO_FAIR_USE_LIMIT',
-        error: `Creator Pro daily AI fair-use limit reached (${fairUse.dailyAiUsedCredits.toLocaleString('en-US')} / ${fairUse.dailyAiBudgetCredits.toLocaleString('en-US')} AI credits today). Add a personal BYOK key in Account -> Developer API or try again tomorrow UTC.`,
-      };
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      let tx: Awaited<ReturnType<typeof raw.transaction>>;
+      try {
+        tx = await raw.transaction('write');
+      } catch (err) {
+        if (isBusyError(err) && attempt < 11) {
+          await new Promise((r) =>
+            setTimeout(r, 10 + attempt * 10 + Math.floor(Math.random() * 15)),
+          );
+          continue;
+        }
+        throw err;
+      }
+
+      try {
+        const existing = await tx.execute({
+          sql: `
+            SELECT tool_id, created_at
+            FROM gateway_call_logs
+            WHERE workspace_id = ?
+              AND billing_mode = 'pro_included'
+              AND status IN ('ok', 'reserved')
+              AND created_at >= ?;
+          `,
+          args: [ws.id, periodStartIso],
+        });
+
+        let monthlyUsedMicros = 0;
+        let dailyAiUsedMicros = 0;
+        for (const r of existing.rows) {
+          const loggedToolId = String(r.tool_id ?? '');
+          const loggedAt = String(r.created_at ?? '');
+          const imputed = TOOL_PRICING_BY_ID[loggedToolId]?.priceUsdMicros ?? 0;
+          monthlyUsedMicros += imputed;
+          if (loggedAt >= todayStartIso && isProAiTool(loggedToolId)) {
+            dailyAiUsedMicros += imputed;
+          }
+        }
+
+        if (monthlyUsedMicros + price > monthlyBudgetMicros) {
+          await tx.rollback();
+          return {
+            ok: false,
+            status: 429,
+            code: 'PRO_FAIR_USE_LIMIT',
+            error: `Creator Pro monthly fair-use budget reached (${microsToCredits(monthlyUsedMicros).toLocaleString('en-US')} / ${microsToCredits(monthlyBudgetMicros).toLocaleString('en-US')} credits this month). Adding a personal BYOK key unblocks AI tools only; all other tools reset next month.`,
+          };
+        }
+
+        if (effectiveAiTool && dailyAiUsedMicros + price > dailyAiBudgetMicros) {
+          await tx.rollback();
+          return {
+            ok: false,
+            status: 429,
+            code: 'PRO_FAIR_USE_LIMIT',
+            error: `Creator Pro daily AI fair-use limit reached (${microsToCredits(dailyAiUsedMicros).toLocaleString('en-US')} / ${microsToCredits(dailyAiBudgetMicros).toLocaleString('en-US')} AI credits today). Add a personal BYOK key in Account -> Developer API or try again tomorrow UTC.`,
+          };
+        }
+
+        const ins = await tx.execute({
+          sql: `
+            INSERT INTO gateway_call_logs
+              (workspace_id, api_key_id, tool_id, transport, status, billing_mode, cost_micros, latency_ms, cache_hit, error_message, created_at)
+            VALUES (?, NULL, ?, 'web', 'reserved', 'pro_included', 0, 0, 0, NULL, ?);
+          `,
+          args: [ws.id, effectiveLogToolId, nowIso],
+        });
+        await tx.commit();
+
+        return {
+          ok: true,
+          reservation: {
+            billingMode: 'pro_included',
+            costMicros: 0,
+            workspace: ws,
+            toolId: effectiveLogToolId,
+            proReservationLogId: Number(ins.lastInsertRowid),
+          },
+        };
+      } catch (err) {
+        await tx.rollback().catch(() => {});
+        if (isBusyError(err) && attempt < 11) {
+          await new Promise((r) =>
+            setTimeout(r, 10 + attempt * 10 + Math.floor(Math.random() * 15)),
+          );
+          continue;
+        }
+        throw err;
+      }
     }
 
     return {
-      ok: true,
-      reservation: {
-        billingMode: 'pro_included',
-        costMicros: 0,
-        workspace: ws,
-        toolId: input.toolId,
-      },
+      ok: false,
+      status: 429,
+      code: 'PRO_FAIR_USE_LIMIT',
+      error:
+        'Too many simultaneous Creator Pro requests are being processed. Please retry in a moment.',
     };
   }
 
@@ -998,6 +1095,14 @@ export async function refundWorkspaceReservation(
     return updated;
   }
 
+  if (reservation.proReservationLogId) {
+    await raw.execute({
+      sql: `DELETE FROM gateway_call_logs WHERE id = ? AND status = 'reserved';`,
+      args: [reservation.proReservationLogId],
+    });
+    return getWorkspace(reservation.workspace.id);
+  }
+
   return getWorkspace(reservation.workspace.id);
 }
 
@@ -1098,8 +1203,26 @@ export async function recordToolCallLog(input: {
   latencyMs: number;
   cacheHit: boolean;
   errorMessage?: string | null;
+  reservationLogId?: number;
 }): Promise<void> {
   const db = await ensureCloudDbReady();
+  if (input.reservationLogId) {
+    await db
+      .update(gatewayCallLogs)
+      .set({
+        apiKeyId: input.apiKeyId,
+        toolId: input.toolId,
+        transport: input.transport,
+        status: input.status,
+        billingMode: input.billingMode,
+        costMicros: Math.max(0, Math.round(input.costMicros)),
+        latencyMs: Math.max(0, Math.round(input.latencyMs)),
+        cacheHit: input.cacheHit ? 1 : 0,
+        errorMessage: input.errorMessage ?? null,
+      })
+      .where(eq(gatewayCallLogs.id, input.reservationLogId));
+    return;
+  }
   await db.insert(gatewayCallLogs).values({
     workspaceId: input.workspaceId,
     apiKeyId: input.apiKeyId,
@@ -1233,7 +1356,10 @@ export async function getProFairUseStatus(
     .where(
       and(
         eq(gatewayCallLogs.workspaceId, ws.id),
-        eq(gatewayCallLogs.status, 'ok'),
+        or(
+          eq(gatewayCallLogs.status, 'ok'),
+          eq(gatewayCallLogs.status, 'reserved'),
+        ),
         eq(gatewayCallLogs.billingMode, 'pro_included'),
         gte(gatewayCallLogs.createdAt, periodStartIso),
       ),
@@ -1332,6 +1458,7 @@ export async function getUsageAnalyticsSummary(
   >();
 
   for (const row of rows) {
+    if (row.status === 'reserved') continue;
     totalCalls += 1;
     const isSuccess = row.status === 'ok' || row.status === 'miss';
     const isError = row.status === 'error' || row.status === 'denied';

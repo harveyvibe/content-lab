@@ -126,6 +126,11 @@ export async function executeGatewayTool(
     tool.priceUsdMicros === 0 ||
     (tool.id === 'workspace.manage_watchlist' && watchlistAction !== 'refresh');
 
+  const isAiReviewAudit =
+    tool.id === 'ypp.audit_channel' &&
+    Boolean((parsed.data as Record<string, unknown>).includeAiReview);
+  const loggedToolId = isAiReviewAudit ? 'ypp.ai_review' : tool.id;
+
   let reservation: ReservedExecutionHandle;
   if (!billingActive) {
     const plannedMode: GatewayBillingMode = isFreeAction
@@ -137,7 +142,7 @@ export async function executeGatewayTool(
       billingMode: plannedMode,
       costMicros: 0,
       workspace,
-      toolId: tool.id,
+      toolId: loggedToolId,
     };
   } else {
     const reserved = await reserveWorkspaceExecution({
@@ -148,13 +153,14 @@ export async function executeGatewayTool(
       hasVaultOrLocalByok: Boolean(vaultByok),
       allowFreeQuota: true,
       isFreeAction,
+      isAiTool: isAiReviewAudit || undefined,
     });
     if (!reserved.ok) {
       const latencyMs = Date.now() - startMs;
       await recordToolCallLog({
         workspaceId: workspace.id,
         apiKeyId,
-        toolId: tool.id,
+        toolId: loggedToolId,
         transport: req.transport,
         status: 'denied',
         billingMode: 'denied',
@@ -218,7 +224,7 @@ export async function executeGatewayTool(
     await recordToolCallLog({
       workspaceId: workspace.id,
       apiKeyId,
-      toolId: tool.id,
+      toolId: loggedToolId,
       transport: req.transport,
       status: 'error',
       billingMode: 'miss_free',
@@ -226,6 +232,7 @@ export async function executeGatewayTool(
       latencyMs,
       cacheHit: false,
       errorMessage: message.slice(0, 400),
+      reservationLogId: reservation.proReservationLogId,
     });
     return {
       ok: false,
@@ -262,13 +269,14 @@ export async function executeGatewayTool(
     await recordToolCallLog({
       workspaceId: workspace.id,
       apiKeyId,
-      toolId: tool.id,
+      toolId: loggedToolId,
       transport: req.transport,
       status: 'miss',
       billingMode: 'miss_free',
       costMicros: 0,
       latencyMs,
       cacheHit,
+      reservationLogId: reservation.proReservationLogId,
     });
     return {
       ok: true,
@@ -309,13 +317,14 @@ export async function executeGatewayTool(
   await recordToolCallLog({
     workspaceId: workspace.id,
     apiKeyId,
-    toolId: tool.id,
+    toolId: loggedToolId,
     transport: req.transport,
     status: 'ok',
     billingMode: reservation.billingMode,
     costMicros: reservation.costMicros,
     latencyMs,
     cacheHit,
+    reservationLogId: reservation.proReservationLogId,
   });
 
   return {
