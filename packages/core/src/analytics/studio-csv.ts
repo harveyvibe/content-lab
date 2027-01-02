@@ -98,10 +98,8 @@ function parseNumericCell(
       normalized = cleaned.replace(/,/g, '');
     } else {
       const [, frac = ''] = cleaned.split(',');
-      if (frac.length === 1 || frac.length === 2) {
-        // Decimal comma: "4,52" or "48,0"
-        normalized = cleaned.replace(',', '.');
-      } else if (frac.length === 3 && preferCommaDecimal) {
+      if (frac.length !== 3 || preferCommaDecimal) {
+        // Decimal comma: "4,52", "48,0", "12,3456" (or 3-digit frac in comma-decimal sheet)
         normalized = cleaned.replace(',', '.');
       } else {
         normalized = cleaned.replace(/,/g, '');

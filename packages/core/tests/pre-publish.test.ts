@@ -406,5 +406,19 @@ describe('analytics/pre-publish & YPP Shield Pro persistence', () => {
     expect(adCheck.status).toBe('warning');
     expect(profaneDraft.adSuitability?.monetizationForecast).toBe('yellow_limited_ads');
     expect(profaneDraft.adSuitability?.flags[0]?.location).toBe('first_15s');
+
+    const yellowLowPenalty = evaluatePrePublishFlightCheck({
+      channel,
+      recentVideos,
+      recentTranscripts: [],
+      draftTitle: 'Full Movie HD (No Commentary)',
+      now,
+    });
+    const yCheck = yellowLowPenalty.checks.find((c) => c.id === 'ad_suitability')!;
+    expect(yCheck.riskScore).toBe(30);
+    expect(yCheck.status).toBe('warning');
+    expect(yellowLowPenalty.adSuitability?.monetizationForecast).toBe('yellow_limited_ads');
+    expect(yellowLowPenalty.verdict).not.toBe('clear_for_takeoff');
+    expect(yellowLowPenalty.actionChecklist.join(' ')).not.toMatch(/Ready to publish/i);
   });
 });

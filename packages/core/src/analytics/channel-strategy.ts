@@ -455,8 +455,10 @@ export function buildChannelStrategyReport(
   }
 
   if (uploadsPerWeek !== null) {
+    const cadenceLabel =
+      longCount >= 3 ? 'Long-form publishing cadence' : 'Publishing cadence';
     executiveBullets.push(
-      `Publishing cadence averages ${uploadsPerWeek} uploads/week (${longCount} long-form, ${shortCount} Shorts) — ${recommendedFocus}`,
+      `${cadenceLabel} averages ${uploadsPerWeek} uploads/week (${longCount} long-form, ${shortCount} Shorts) — ${recommendedFocus}`,
     );
   } else {
     executiveBullets.push(recommendedFocus);

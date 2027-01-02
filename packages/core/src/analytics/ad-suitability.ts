@@ -72,7 +72,7 @@ const YMYL_TOPIC_CATEGORY_REGEX =
   /\b(?:finance|investment|cryptocurrency|health|medicine|politics|law|society)\b/i;
 
 const SPONSOR_DISCLOSURE_REGEX =
-  /(?<![\p{L}\p{N}])(?:sponsored(?:\s+by)?|paid promotion|paid partnership|partnered with|includes paid|affiliate link|#ad|#sponsored|tài trợ|quảng cáo trả phí|tiếp thị liên kết)(?![\p{L}\p{N}])/iu;
+  /(?<![\p{L}\p{N}])(?:sponsored(?:\s+by)?|paid promotion|paid partnership|partnered with|includes paid|affiliate links?|#ad|#sponsored|tài trợ|quảng cáo trả phí|tiếp thị liên kết)(?![\p{L}\p{N}])/iu;
 
 const PROMO_LINK_OR_CODE_REGEX =
   /(?<![\p{L}\p{N}])(?:coupon|promo code|use code|discount code|mã giảm giá|nhập mã)(?![\p{L}\p{N}])/iu;

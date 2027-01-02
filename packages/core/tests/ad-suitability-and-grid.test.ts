@@ -213,5 +213,11 @@ describe('analytics/ad-suitability & thumbnail-grid', () => {
     expect(reusedFlag?.severity).toBe('high');
     expect(reusedFlag?.location).toBe('title');
     expect(rawMovie.monetizationForecast).toBe('yellow_limited_ads');
+
+    const pluralAffiliate = evaluateAdSuitabilityRisk({
+      title: 'Best Standing Desk Under $500',
+      description: 'Use code SAVE10 at checkout. Affiliate links below.',
+    });
+    expect(pluralAffiliate.flags.some((f) => f.category === 'sponsor_disclosure')).toBe(false);
   });
 });

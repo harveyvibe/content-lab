@@ -331,14 +331,23 @@ export function evaluatePrePublishFlightCheck(
       : adSuitability.flags[0]?.fixSuggestion ??
         'Title and opening script appear clear of major Advertiser-Friendly triggers.';
 
-    if (!adUnmeasuredTitleOnly && adRiskScore >= 35) {
+    if (!adUnmeasuredTitleOnly && (adRiskScore >= 35 || adSuitability.monetizationForecast !== 'green_full_ads')) {
       checklist.push(firstFix);
     }
+
+    const adStatus =
+      adSuitability.monetizationForecast === 'red_policy_hold'
+        ? 'high_risk'
+        : adSuitability.monetizationForecast === 'yellow_limited_ads'
+          ? adRiskScore >= 65
+            ? 'high_risk'
+            : 'warning'
+          : riskStatusFromScore(adRiskScore);
 
     checks.push({
       id: 'ad_suitability',
       name: 'Advertiser-Friendly & First-15s Check',
-      status: riskStatusFromScore(adRiskScore),
+      status: adStatus,
       riskScore: adRiskScore,
       weight: hasScript ? 16 : 8,
       metricValue: adMetric,
@@ -490,10 +499,18 @@ export function evaluatePrePublishFlightCheck(
   const redFlags = scoredChecks.filter((c) => c.status === 'high_risk').length;
 
   let verdict: PrePublishVerdict = 'caution_revise';
-  if (flightScore >= 70 && redFlags === 0) {
-    verdict = 'clear_for_takeoff';
-  } else if (flightScore < 45 || redFlags >= 2) {
+  if (
+    flightScore < 45 ||
+    redFlags >= 2 ||
+    adSuitability.monetizationForecast === 'red_policy_hold'
+  ) {
     verdict = 'hold_high_risk';
+  } else if (
+    flightScore >= 70 &&
+    redFlags === 0 &&
+    adSuitability.monetizationForecast === 'green_full_ads'
+  ) {
+    verdict = 'clear_for_takeoff';
   }
 
   const coverageSummary = `${scoredChecks.length}/${checks.length} checks scored (omitted optional inputs excluded from score).`;

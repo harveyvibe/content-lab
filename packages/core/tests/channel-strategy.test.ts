@@ -246,6 +246,13 @@ describe('analytics/studio-csv', () => {
     const dotRes = analyzeYouTubeStudioCsv(localizedDotCsv);
     expect(dotRes.rows[0]?.watchTimeHours).toBeCloseTo(12.35, 2);
     expect(dotRes.rows[0]?.ctrPct).toBeCloseTo(4.52, 2);
+
+    const fourDecCsv = [
+      'Nội dung,Tiêu đề video,Lượt xem,Thời gian xem (giờ),Số lượt hiển thị,Tỷ lệ nhấp của số lượt hiển thị (%),Tỷ lệ phần trăm đã xem trung bình (%)',
+      'vidFour0001,Four Dec Video,1000,"12,3456",5000,"4,52","50,1"',
+    ].join('\n');
+    const fourDecRes = analyzeYouTubeStudioCsv(fourDecCsv);
+    expect(fourDecRes.rows[0]?.watchTimeHours).toBeCloseTo(12.35, 2);
   });
 });
 
