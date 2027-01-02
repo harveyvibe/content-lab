@@ -53,7 +53,7 @@ export const TOOL_CATALOG: CatalogToolEntry[] = [
         .optional()
         .default('any'),
       sortBy: z
-        .enum(['outlier', 'vph', 'views', 'recent'])
+        .enum(['outlier', 'vph', 'views', 'recent', 'relevance'])
         .optional()
         .default('outlier'),
       hl: z.string().optional().default('en'),
@@ -65,7 +65,7 @@ export const TOOL_CATALOG: CatalogToolEntry[] = [
       { name: 'minOutlierScore', type: 'number', required: false, defaultValue: 1.5, description: 'Minimum multiplier' },
       { name: 'format', type: 'enum', required: false, defaultValue: 'all', description: 'all | long | short' },
       { name: 'uploadDate', type: 'enum', required: false, defaultValue: 'any', description: 'any | today | week | month | year' },
-      { name: 'sortBy', type: 'enum', required: false, defaultValue: 'outlier', description: 'outlier | vph | views | recent' },
+      { name: 'sortBy', type: 'enum', required: false, defaultValue: 'outlier', description: 'outlier | vph | views | recent | relevance' },
     ],
     sampleInput: { query: 'AI coding agents', limit: 8, minOutlierScore: 1.5 },
     sampleOutput: {

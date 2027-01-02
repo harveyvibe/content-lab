@@ -111,6 +111,7 @@ export async function runDefaultToolHandler(
           outlierHitRatePercent: res.outlierHitRate,
           sourceUsed: res.sourceUsed,
           titleInsights: res.titleInsights,
+          strategy: res.strategy,
           topOutliers: res.videos
             .slice()
             .sort((a, b) => b.outlier.outlierScore - a.outlier.outlierScore)
@@ -144,6 +145,7 @@ export async function runDefaultToolHandler(
           channel: detail.enriched.channel,
           outlier: detail.enriched.outlier,
           seoAudit: detail.enriched.seoAudit,
+          adSuitability: detail.adSuitability,
           titlePatterns: detail.enriched.titlePatterns,
           snapshotsCount: detail.snapshots.length,
           packagingChangesDetected: detail.snapshots.filter(
@@ -183,6 +185,11 @@ export async function runDefaultToolHandler(
                 smallChannelBreakthroughs:
                   res.competition.smallChannelBreakthroughs,
                 medianTopViews: res.competition.medianTopViews,
+                freshnessGapPct: res.competition.freshnessGapPct,
+                avgTopAgeDays: res.competition.avgTopAgeDays,
+                serpFormats: res.competition.serpFormats,
+                personalizedScore: res.competition.personalizedScore,
+                trends: res.competition.trends,
                 topVideoTitles: res.competition.topVideos.map((v) => ({
                   videoId: v.video.id,
                   title: v.video.title,

@@ -240,7 +240,7 @@ export function VideoStudioClient({
     );
   }
 
-  const { enriched, snapshots, transcript, aiAnalyses } = detail;
+  const { enriched, snapshots, transcript, aiAnalyses, adSuitability } = detail;
   const { video, channel, outlier, seoAudit } = enriched;
   const channelQuery = encodeURIComponent(
     channel?.handle || video.channelHandle || video.channelId,
@@ -369,11 +369,77 @@ export function VideoStudioClient({
                     {outlier.engagementRate !== null
                       ? `${outlier.engagementRate}%`
                       : '—'}
+                    {outlier.viewsToSubsRatio !== null &&
+                    outlier.viewsToSubsRatio !== undefined
+                      ? ` · ${outlier.viewsToSubsRatio.toFixed(1)}× subs`
+                      : ''}
                   </div>
                 </div>
               </div>
+              {outlier.ageNormalized && (
+                <div className="mt-2 text-[11px] text-cl-ink-muted">
+                  Early-age normalized score (raw: {formatMultiplier(outlier.rawOutlierScore ?? outlier.outlierScore)} vs mature median)
+                </div>
+              )}
             </div>
           </div>
+
+          {/* Ad-Suitability ("Yellow Dollar") Forecast */}
+          {adSuitability && (
+            <div
+              className="rounded-3xl border border-cl-border bg-cl-surface p-5 text-xs"
+              style={{ boxShadow: 'var(--cl-card-shadow)' }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm font-semibold text-cl-ink">
+                  Ad-Suitability Forecast
+                </div>
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                    adSuitability.monetizationForecast === 'green_full_ads'
+                      ? 'border-cl-success/35 bg-cl-success-soft text-cl-success'
+                      : adSuitability.monetizationForecast === 'yellow_limited_ads'
+                        ? 'border-cl-warning/35 bg-cl-warning-soft text-cl-warning'
+                        : 'border-cl-danger/35 bg-cl-danger-soft text-cl-danger'
+                  }`}
+                >
+                  {adSuitability.monetizationForecast === 'green_full_ads'
+                    ? 'Green · Full Ads'
+                    : adSuitability.monetizationForecast === 'yellow_limited_ads'
+                      ? 'Yellow · Limited Ads'
+                      : 'Red · Policy Hold'}
+                </span>
+              </div>
+              <p className="mt-2 text-cl-ink-secondary">{adSuitability.summary}</p>
+              {adSuitability.flags.length > 0 && (
+                <ul className="mt-3 space-y-2">
+                  {adSuitability.flags.map((flag, idx) => (
+                    <li
+                      key={idx}
+                      className="rounded-xl border border-cl-border bg-cl-surface-subtle p-2.5"
+                    >
+                      <div className="flex items-center justify-between font-semibold text-cl-ink">
+                        <span>
+                          {flag.category.replace(/_/g, ' ')} · {flag.location}
+                          {flag.timestampLabel ? ` @ ${flag.timestampLabel}` : ''}
+                        </span>
+                        <span className="uppercase text-[10px] text-cl-warning">
+                          {flag.severity}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-cl-ink-secondary">
+                        Matched &ldquo;{flag.matchedPhrase}&rdquo;
+                      </div>
+                      <div className="mt-1 text-[11px] text-cl-ink">
+                        <strong className="text-cl-accent">Fix: </strong>
+                        {flag.fixSuggestion}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           {/* SEO Packaging Audit */}
           <div

@@ -44,6 +44,17 @@ export function computeTrimmedMedian(values: number[]): number {
   return Math.max(MIN_BASELINE_FLOOR, computeMedian(sorted));
 }
 
+export function hasReliablePublishDate(
+  video: Pick<VideoRecord, 'publishedAt' | 'publishedText'>,
+  now: Date = new Date(),
+): boolean {
+  if (video.publishedAt && !Number.isNaN(Date.parse(video.publishedAt))) {
+    return true;
+  }
+  const parsed = parseRelativeDateToIso(video.publishedText, now);
+  return Boolean(parsed && !Number.isNaN(Date.parse(parsed)));
+}
+
 export function getVideoAgeHours(
   video: Pick<VideoRecord, 'publishedAt' | 'publishedText'>,
   now: Date = new Date(),
@@ -78,7 +89,9 @@ export function computeChannelFormatBaseline(
   );
   const pool = (sameFormat.length >= 3 ? sameFormat : videos).slice(0, 30);
   const views = pool.map((v) => v.viewCount);
-  const vphs = pool.map((v) => v.viewCount / getVideoAgeHours(v, now));
+  const datedPool = pool.filter((v) => hasReliablePublishDate(v, now));
+  const vphPool = datedPool.length >= 3 ? datedPool : pool;
+  const vphs = vphPool.map((v) => v.viewCount / getVideoAgeHours(v, now));
 
   return {
     medianViews: Math.round(computeTrimmedMedian(views)),
@@ -96,6 +109,7 @@ export function computeVideoOutlierMetrics(
   target: VideoRecord,
   channelVideos: VideoRecord[],
   now: Date = new Date(),
+  options?: { channelSubscriberCount?: number | null },
 ): OutlierMetrics {
   const formatCompared: VideoFormat = target.isShort ? 'short' : 'long';
   const sameFormatPool = channelVideos.filter((v) =>
@@ -121,7 +135,11 @@ export function computeVideoOutlierMetrics(
 
   const effectivePeers = peerPool.length > 0 ? peerPool : [target];
   const peerViews = effectivePeers.map((v) => v.viewCount);
-  const peerVphs = effectivePeers.map(
+  const datedPeers = effectivePeers.filter((v) =>
+    hasReliablePublishDate(v, now),
+  );
+  const vphPeers = datedPeers.length >= 3 ? datedPeers : effectivePeers;
+  const peerVphs = vphPeers.map(
     (v) => v.viewCount / getVideoAgeHours(v, now),
   );
 
@@ -131,17 +149,49 @@ export function computeVideoOutlierMetrics(
     1,
   );
 
+  const hasReliableDate = hasReliablePublishDate(target, now);
   const ageHours = roundTo(getVideoAgeHours(target, now), 1);
   const viewsPerHour = roundTo(target.viewCount / ageHours, 1);
   const viewsPerDay = Math.round(target.viewCount / Math.max(1 / 24, ageHours / 24));
 
-  const outlierScore = roundTo(
+  const rawOutlierScore = roundTo(
     target.viewCount / Math.max(MIN_BASELINE_FLOOR, baselineMedianViews),
     2,
   );
+  let outlierScore = rawOutlierScore;
+  let ageNormalized = false;
+  if (hasReliableDate && ageHours >= 6 && ageHours < 168) {
+    const expectedFraction = Math.min(1, Math.pow(ageHours / 168, 0.42));
+    const ageAdjustedRaw =
+      target.viewCount /
+      Math.max(MIN_BASELINE_FLOOR, baselineMedianViews * expectedFraction);
+    const boundedAgeAdjusted =
+      ageHours < 48
+        ? Math.min(ageAdjustedRaw, rawOutlierScore * 2.5)
+        : ageAdjustedRaw;
+    const candidate = roundTo(
+      Math.max(rawOutlierScore, boundedAgeAdjusted),
+      2,
+    );
+    if (candidate > rawOutlierScore) {
+      outlierScore = candidate;
+      ageNormalized = true;
+    }
+  }
   const velocityRatio = roundTo(
     viewsPerHour / Math.max(1, baselineMedianVph),
     2,
+  );
+  const subCount = options?.channelSubscriberCount ?? null;
+  const viewsToSubsRatio =
+    typeof subCount === 'number' && subCount > 0
+      ? roundTo(target.viewCount / subCount, 2)
+      : null;
+  const isEarlyBreakout = Boolean(
+    hasReliableDate &&
+      ageHours <= 168 &&
+      velocityRatio >= 2.5 &&
+      outlierScore >= 1.5,
   );
 
   // Log-scaled Z-score handles heavy-tailed YouTube view distributions cleanly
@@ -175,7 +225,7 @@ export function computeVideoOutlierMetrics(
   }
 
   let confidence: ConfidenceLevel = 'high';
-  if (ageHours < 48 || effectivePeers.length < 5) {
+  if (!hasReliableDate || ageHours < 48 || effectivePeers.length < 5) {
     confidence = 'low';
   } else if (effectivePeers.length < 12) {
     confidence = 'medium';
@@ -183,6 +233,10 @@ export function computeVideoOutlierMetrics(
 
   return {
     outlierScore,
+    rawOutlierScore,
+    ageNormalized,
+    viewsToSubsRatio,
+    isEarlyBreakout,
     baselineMedianViews,
     baselineMedianVph,
     ageHours,
@@ -196,6 +250,7 @@ export function computeVideoOutlierMetrics(
     tier: classifyOutlierTier(outlierScore),
     sampleSize: effectivePeers.length,
     formatCompared,
+    hasReliableDate,
   };
 }
 

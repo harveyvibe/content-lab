@@ -245,7 +245,7 @@ describe('security/ssrf & AI policy', () => {
     });
 
     await setCached(
-      'kw:v1:tenant-isolation-kw:en:US:true:true',
+      'kw:v2:tenant-isolation-kw:en:US:true:true:true',
       {
         seed: 'tenant-isolation-kw',
         hl: 'en',

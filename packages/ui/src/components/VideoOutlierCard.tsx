@@ -104,8 +104,13 @@ export function VideoOutlierCard({
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25" />
 
         {/* Outlier Multiplier Badge */}
-        <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5">
+        <div className="absolute left-2.5 top-2.5 flex flex-wrap items-center gap-1.5">
           <OutlierTierBadge tier={outlier.tier} score={outlier.outlierScore} />
+          {outlier.isEarlyBreakout && (
+            <span className="rounded-lg bg-emerald-600/90 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-white backdrop-blur-md">
+              Early Breakout
+            </span>
+          )}
           {outlier.rankInLast10 !== null && outlier.rankInLast10 <= 3 && (
             <span className="rounded-lg border border-cl-accent/35 bg-cl-surface/90 px-2 py-1 text-[11px] font-semibold tabular-nums text-cl-accent-ink backdrop-blur-md">
               {outlier.rankInLast10} of 10
@@ -189,9 +194,17 @@ export function VideoOutlierCard({
                 <TrendingUp className="h-3 w-3 text-cl-success" aria-hidden="true" />
                 {formatCompactNumber(outlier.viewsPerHour)} VPH
               </span>
-              <span>
-                {formatRelativeAge(video.publishedAt, video.publishedText)}
-              </span>
+              {outlier.viewsToSubsRatio !== null &&
+              outlier.viewsToSubsRatio !== undefined &&
+              outlier.viewsToSubsRatio >= 1 ? (
+                <span className="font-semibold text-cl-accent-ink">
+                  {outlier.viewsToSubsRatio.toFixed(1)}× subs
+                </span>
+              ) : (
+                <span>
+                  {formatRelativeAge(video.publishedAt, video.publishedText)}
+                </span>
+              )}
               <span className="rounded border border-cl-border bg-cl-surface px-1.5 py-0.5 text-[10px] font-semibold text-cl-ink-secondary">
                 SEO {seoAudit.grade}
               </span>

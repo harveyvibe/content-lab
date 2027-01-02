@@ -17,6 +17,7 @@ export interface AiCompletionRequest extends AiPolicyOptions {
   imageMimeType?: string;
   temperature?: number;
   maxTokens?: number;
+  jsonMode?: boolean;
 }
 
 export interface AiCompletionResponse {
@@ -206,20 +207,28 @@ async function callOpenAiCompatible(
     headers['X-Title'] = 'Content Lab';
   }
 
+  const body: Record<string, unknown> = {
+    model: req.model,
+    temperature: req.temperature ?? 0.4,
+    max_tokens: req.maxTokens ?? 3200,
+    messages: [
+      { role: 'system', content: req.systemPrompt },
+      { role: 'user', content: userContent },
+    ],
+  };
+  if (
+    req.jsonMode &&
+    (req.provider === 'openai' || req.provider === 'openrouter')
+  ) {
+    body.response_format = { type: 'json_object' };
+  }
+
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers,
     signal,
     redirect: req.strictSsrf ? 'error' : 'follow',
-    body: JSON.stringify({
-      model: req.model,
-      temperature: req.temperature ?? 0.4,
-      max_tokens: req.maxTokens ?? 1800,
-      messages: [
-        { role: 'system', content: req.systemPrompt },
-        { role: 'user', content: userContent },
-      ],
-    }),
+    body: JSON.stringify(body),
   });
 
   if (!res.ok) {
@@ -267,7 +276,7 @@ async function callAnthropic(
     },
     body: JSON.stringify({
       model: req.model,
-      max_tokens: req.maxTokens ?? 1800,
+      max_tokens: req.maxTokens ?? 3200,
       temperature: req.temperature ?? 0.4,
       system: req.systemPrompt,
       messages: [{ role: 'user', content: contentBlocks }],
@@ -310,6 +319,14 @@ async function callGemini(
     });
   }
 
+  const generationConfig: Record<string, unknown> = {
+    temperature: req.temperature ?? 0.4,
+    maxOutputTokens: req.maxTokens ?? 4096,
+  };
+  if (req.jsonMode) {
+    generationConfig.responseMimeType = 'application/json';
+  }
+
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(req.model)}:generateContent?key=${encodeURIComponent(req.apiKey)}`;
   const res = await fetch(url, {
     method: 'POST',
@@ -318,10 +335,7 @@ async function callGemini(
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: req.systemPrompt }] },
       contents: [{ role: 'user', parts }],
-      generationConfig: {
-        temperature: req.temperature ?? 0.4,
-        maxOutputTokens: req.maxTokens ?? 2048,
-      },
+      generationConfig,
     }),
   });
 

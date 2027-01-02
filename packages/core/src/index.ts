@@ -39,6 +39,7 @@ export {
   getVideoSnapshots,
   isAiProviderConfigured,
   isChannelInWatchlist,
+  listAuditRuns,
   listPortfolioChannels,
   listPublishedAuditReports,
   listRecentPackagingChanges,
@@ -47,6 +48,7 @@ export {
   maskSecret,
   publishAuditReport,
   purgeExpiredCache,
+  purgeStaleYouTubeData,
   recordPortfolioAuditSnapshot,
   removePortfolioChannel,
   removeSavedOutlier,
@@ -56,6 +58,7 @@ export {
   saveOutlier,
   setCached,
   touchWatchlistChannel,
+  updateAuditRun,
   updateSavedOutlier,
   updateSettings,
   upsertChannel,
@@ -72,13 +75,29 @@ export {
   computeVideoOutlierMetrics,
   extractTitlePatterns,
   getVideoAgeHours,
+  hasReliablePublishDate,
   sortVideosNewestFirst,
 } from './analytics/outlier.js';
 
+export { buildChannelStrategyReport } from './analytics/channel-strategy.js';
+
+export { analyzeYouTubeStudioCsv } from './analytics/studio-csv.js';
+
 export { scoreVideoPackagingSeo } from './analytics/seo.js';
+
+export { evaluateAdSuitabilityRisk } from './analytics/ad-suitability.js';
+export type { EvaluateAdSuitabilityInput } from './analytics/ad-suitability.js';
+
+export {
+  buildThumbnailContactSheetBase64,
+  composeRgbaThumbnailGrid,
+  type RgbaTile,
+  type ThumbnailContactSheet,
+} from './analytics/thumbnail-grid.js';
 
 export {
   attachDemonetizationAiReview,
+  detectChannelProfile,
   evaluateDemonetizationRisk,
 } from './analytics/demonetization.js';
 
@@ -149,9 +168,17 @@ export {
 
 export {
   computeKeywordCompetitionMetrics,
+  computePersonalizedKeywordScore,
   expandKeywordSuggestions,
   fetchYouTubeSuggestions,
+  type KeywordChannelContext,
 } from './youtube/suggest.js';
+
+export {
+  fetchYouTubeTrendsInterest,
+  summarizeTrendsTimeline,
+  type TrendsTimelineSummary,
+} from './youtube/trends.js';
 
 export {
   getSystemYouTubeApiKeyPool,
@@ -199,4 +226,5 @@ export {
   buildAiPromptForTask,
   buildDemonetizationAiPrompt,
   parseStructuredAiResponse,
+  type AiPromptExtraIntel,
 } from './ai/prompts.js';

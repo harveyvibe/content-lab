@@ -47,7 +47,44 @@ function safeParseJsonArray(raw: string | null | undefined): string[] {
   }
 }
 
+function safeParseJsonObject(raw: string | null | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function serializeChannelMetadata(channel: ChannelSummary): string | null {
+  const meta: Record<string, unknown> = {};
+  if (typeof channel.madeForKids === 'boolean') meta.madeForKids = channel.madeForKids;
+  if (Array.isArray(channel.topicCategories) && channel.topicCategories.length > 0) {
+    meta.topicCategories = channel.topicCategories;
+  }
+  return Object.keys(meta).length > 0 ? JSON.stringify(meta) : null;
+}
+
+function serializeVideoMetadata(video: VideoRecord): string | null {
+  const meta: Record<string, unknown> = {};
+  if (video.categoryId) meta.categoryId = video.categoryId;
+  if (video.defaultLanguage) meta.defaultLanguage = video.defaultLanguage;
+  if (typeof video.madeForKids === 'boolean') meta.madeForKids = video.madeForKids;
+  if (typeof video.licensedContent === 'boolean') meta.licensedContent = video.licensedContent;
+  if (video.license) meta.license = video.license;
+  if (typeof video.hasCaptions === 'boolean') meta.hasCaptions = video.hasCaptions;
+  if (typeof video.ageRestricted === 'boolean') meta.ageRestricted = video.ageRestricted;
+  if (Array.isArray(video.topicCategories) && video.topicCategories.length > 0) {
+    meta.topicCategories = video.topicCategories;
+  }
+  return Object.keys(meta).length > 0 ? JSON.stringify(meta) : null;
+}
+
 function mapChannelRow(row: typeof channels.$inferSelect): ChannelSummary {
+  const meta = safeParseJsonObject(row.metadataJson);
   return {
     id: row.id,
     handle: row.handle,
@@ -62,6 +99,10 @@ function mapChannelRow(row: typeof channels.$inferSelect): ChannelSummary {
     medianViewsLong: row.medianViewsLong,
     medianViewsShort: row.medianViewsShort,
     medianVphLong: row.medianVphLong,
+    ...(typeof meta.madeForKids === 'boolean' ? { madeForKids: meta.madeForKids } : {}),
+    ...(Array.isArray(meta.topicCategories)
+      ? { topicCategories: meta.topicCategories.filter((x): x is string => typeof x === 'string') }
+      : {}),
     fetchedAt: row.fetchedAt,
     updatedAt: row.updatedAt,
   };
@@ -71,6 +112,7 @@ function mapVideoRow(
   row: typeof videos.$inferSelect,
   channel?: ChannelSummary | null,
 ): VideoRecord {
+  const meta = safeParseJsonObject(row.metadataJson);
   return {
     id: row.id,
     channelId: row.channelId,
@@ -88,6 +130,18 @@ function mapVideoRow(
     likeCount: row.likeCount,
     commentCount: row.commentCount,
     tags: safeParseJsonArray(row.tagsJson),
+    ...(typeof meta.categoryId === 'string' ? { categoryId: meta.categoryId } : {}),
+    ...(typeof meta.defaultLanguage === 'string' ? { defaultLanguage: meta.defaultLanguage } : {}),
+    ...(typeof meta.madeForKids === 'boolean' ? { madeForKids: meta.madeForKids } : {}),
+    ...(typeof meta.licensedContent === 'boolean' ? { licensedContent: meta.licensedContent } : {}),
+    ...(meta.license === 'youtube' || meta.license === 'creativeCommon'
+      ? { license: meta.license }
+      : {}),
+    ...(typeof meta.hasCaptions === 'boolean' ? { hasCaptions: meta.hasCaptions } : {}),
+    ...(typeof meta.ageRestricted === 'boolean' ? { ageRestricted: meta.ageRestricted } : {}),
+    ...(Array.isArray(meta.topicCategories)
+      ? { topicCategories: meta.topicCategories.filter((x): x is string => typeof x === 'string') }
+      : {}),
     source: (row.source as DataSourceType) || 'innertube',
     fetchedAt: row.fetchedAt,
     updatedAt: row.updatedAt,
@@ -141,6 +195,28 @@ export async function purgeExpiredCache(): Promise<void> {
   await db.delete(cacheEntries).where(lt(cacheEntries.expiresAt, Date.now()));
 }
 
+/**
+ * Purges public YouTube metadata older than `maxAgeDays` (default 28 days) to
+ * comply with YouTube API Services Developer Policies Section III.E.4 (30-day rule).
+ */
+export async function purgeStaleYouTubeData(
+  maxAgeDays = 28,
+): Promise<{
+  expiredCacheDeleted: boolean;
+  cutoffIso: string;
+}> {
+  const db = await ensureDbReady();
+  const safeDays = Math.max(1, Math.min(30, Math.floor(maxAgeDays)));
+  const cutoffIso = new Date(
+    Date.now() - safeDays * 86_400_000,
+  ).toISOString();
+
+  await db.delete(cacheEntries).where(lt(cacheEntries.expiresAt, Date.now()));
+  await db.delete(videos).where(lt(videos.updatedAt, cutoffIso));
+  await db.delete(channels).where(lt(channels.updatedAt, cutoffIso));
+  return { expiredCacheDeleted: true, cutoffIso };
+}
+
 export async function getCacheStats(): Promise<{
   dbPath: string;
   cacheEntriesCount: number;
@@ -167,6 +243,7 @@ export async function getCacheStats(): Promise<{
 export async function upsertChannel(channel: ChannelSummary): Promise<void> {
   const db = await ensureDbReady();
   const now = new Date().toISOString();
+  const metadataJson = serializeChannelMetadata(channel);
   await db
     .insert(channels)
     .values({
@@ -183,6 +260,7 @@ export async function upsertChannel(channel: ChannelSummary): Promise<void> {
       medianViewsLong: channel.medianViewsLong,
       medianViewsShort: channel.medianViewsShort,
       medianVphLong: channel.medianVphLong,
+      metadataJson,
       fetchedAt: channel.fetchedAt || now,
       updatedAt: now,
     })
@@ -201,6 +279,7 @@ export async function upsertChannel(channel: ChannelSummary): Promise<void> {
         medianViewsLong: channel.medianViewsLong,
         medianViewsShort: channel.medianViewsShort,
         medianVphLong: channel.medianVphLong,
+        metadataJson: sql`COALESCE(${metadataJson}, ${channels.metadataJson})`,
         updatedAt: now,
       },
     });
@@ -250,6 +329,7 @@ export async function upsertVideosAndSnapshots(
 
   for (const video of videoList) {
     const tagsJson = JSON.stringify(video.tags || []);
+    const metadataJson = serializeVideoMetadata(video);
     await db
       .insert(videos)
       .values({
@@ -266,6 +346,7 @@ export async function upsertVideosAndSnapshots(
         likeCount: video.likeCount,
         commentCount: video.commentCount,
         tagsJson,
+        metadataJson,
         source: video.source,
         fetchedAt: video.fetchedAt || now,
         updatedAt: now,
@@ -289,6 +370,7 @@ export async function upsertVideosAndSnapshots(
           commentCount: sql`COALESCE(${video.commentCount}, ${videos.commentCount})`,
           tagsJson:
             video.tags.length > 0 ? tagsJson : sql`${videos.tagsJson}`,
+          metadataJson: sql`COALESCE(${metadataJson}, ${videos.metadataJson})`,
           source: video.source,
           updatedAt: now,
         },
@@ -827,6 +909,60 @@ export async function getAuditRun(
   } catch {
     return null;
   }
+}
+
+export async function listAuditRuns(
+  workspaceId = 'default',
+  limit = 25,
+): Promise<AuditRunRecord[]> {
+  const db = await ensureDbReady();
+  const rows = await db
+    .select()
+    .from(auditRuns)
+    .where(eq(auditRuns.workspaceId, workspaceId))
+    .orderBy(desc(auditRuns.createdAt))
+    .limit(Math.max(1, Math.min(100, limit)));
+
+  const out: AuditRunRecord[] = [];
+  for (const row of rows) {
+    try {
+      const audit = JSON.parse(row.payloadJson) as DemonetizationAuditResult;
+      out.push({
+        id: row.id,
+        workspaceId: row.workspaceId,
+        channelId: row.channelId,
+        audit,
+        createdAt: row.createdAt,
+      });
+    } catch {
+      // Skip malformed historical rows
+    }
+  }
+  return out;
+}
+
+export async function updateAuditRun(
+  id: string,
+  workspaceId: string,
+  audit: DemonetizationAuditResult,
+): Promise<AuditRunRecord | null> {
+  const db = await ensureDbReady();
+  const existing = await getAuditRun(id, workspaceId);
+  if (!existing) return null;
+
+  const updatedAudit: DemonetizationAuditResult = {
+    ...audit,
+    auditRunId: id,
+  };
+  await db
+    .update(auditRuns)
+    .set({ payloadJson: JSON.stringify(updatedAudit) })
+    .where(and(eq(auditRuns.id, id), eq(auditRuns.workspaceId, workspaceId)));
+
+  return {
+    ...existing,
+    audit: updatedAudit,
+  };
 }
 
 const DEFAULT_SETTINGS: StoredSettings = {
