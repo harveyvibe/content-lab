@@ -90,6 +90,71 @@ export default function PrivacyPage() {
               your Account settings.
             </p>
           </section>
+
+          <section>
+            <h2 className="text-base font-bold text-cl-ink">
+              6. Google API Services User Data Policy (Limited Use)
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed">
+              Content Lab&apos;s use and transfer to any other app of
+              information received from Google APIs will adhere to the{' '}
+              <a
+                href="https://developers.google.com/terms/api-services-user-data-policy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-cl-accent underline hover:opacity-80"
+              >
+                Google API Services User Data Policy
+              </a>
+              , including the Limited Use requirements. Specifically, read-only
+              YouTube Data API and YouTube Analytics API data obtained when you
+              connect your channel is used exclusively to display your channel
+              metrics, verified YPP progress, and personalized analytics inside
+              your workspace. YouTube Analytics and Google user data are{' '}
+              <strong>never</strong> used to develop, train, or improve
+              generalized AI/ML models, and are never sold or shared for
+              advertising or third-party data brokering.
+            </p>
+          </section>
+
+          <section>
+            <h2 className="text-base font-bold text-cl-ink">
+              7. YouTube Data Retention (30-Day Rule) &amp; Account Deletion
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed">
+              Public YouTube metadata caches (such as channel stats, video
+              snapshots, and search results) are refreshed or automatically
+              purged within <strong>30 calendar days</strong> in accordance with
+              YouTube API Services policies. Encrypted YouTube OAuth tokens and
+              connected channel analytics data are deleted immediately when you
+              disconnect your channel in Content Lab (or within 7 days of
+              revoking access from your{' '}
+              <a
+                href="https://myaccount.google.com/permissions"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-cl-accent underline hover:opacity-80"
+              >
+                Google Account permissions
+              </a>
+              ). You can permanently delete your Content Lab account and all
+              associated workspace data at any time from{' '}
+              <Link
+                href="/account"
+                className="font-medium text-cl-accent underline hover:opacity-80"
+              >
+                Account Settings
+              </Link>{' '}
+              (Danger Zone) or by emailing{' '}
+              <a
+                href="mailto:support@contentlab.dev"
+                className="font-medium text-cl-accent underline hover:opacity-80"
+              >
+                support@contentlab.dev
+              </a>
+              .
+            </p>
+          </section>
         </div>
 
         <div className="mt-8 flex flex-wrap items-center gap-5 border-t border-cl-border pt-5 text-xs font-medium text-cl-accent">

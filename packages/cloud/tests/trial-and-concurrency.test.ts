@@ -16,6 +16,11 @@ import {
   setWorkspaceProStatus,
   upsertByokVaultSecret,
 } from '../src/index.js';
+import {
+  deleteUserAccountAndWorkspace,
+  getProFairUseStatus,
+  getUsageAnalyticsSummary,
+} from '../src/gateway/billing.js';
 
 let tempDir = '';
 
@@ -219,5 +224,121 @@ describe('lifetime trial quotas & atomic concurrency guard', () => {
     expect(proRun.ok).toBe(true);
     expect(proRun.meta?.billingMode).toBe('pro_included');
     expect(proRun.meta?.costMicros).toBe(0);
+  });
+
+  it('enforces Creator Pro monthly & daily AI fair-use limits (429 PRO_FAIR_USE_LIMIT) and aggregates usage analytics', async () => {
+    const ws = await ensureUserWorkspace('u_pro_fair', 'Pro Fair Use User', 'ip_fair');
+    await setWorkspaceProStatus(
+      ws.id,
+      new Date(Date.now() + 30 * 86_400_000).toISOString(),
+    );
+
+    const prevMonthly = process.env.CONTENT_LAB_PRO_MONTHLY_CREDITS;
+    const prevDailyAi = process.env.CONTENT_LAB_PRO_DAILY_AI_CREDITS;
+    process.env.CONTENT_LAB_PRO_MONTHLY_CREDITS = '45'; // 45 credits/mo
+    process.env.CONTENT_LAB_PRO_DAILY_AI_CREDITS = '25'; // 25 AI credits/day
+
+    try {
+      // 1st AI call: ai.analyze_outlier costs 20 credits (<= 25 daily AI, <= 45 monthly)
+      const ai1 = await executeGatewayTool({
+        toolId: 'ai.analyze_outlier',
+        input: { video: 'dQw4w9WgXcQ', task: 'outlier_breakdown' },
+        transport: 'web',
+        workspaceId: ws.id,
+        enforceBilling: true,
+        handlerOverride: async () => ({ data: { summary: 'ok' } }),
+      });
+      expect(ai1.ok).toBe(true);
+      expect(ai1.meta?.billingMode).toBe('pro_included');
+
+      // 2nd AI call: 20 + 20 = 40 > 25 daily AI budget -> blocked with 429 PRO_FAIR_USE_LIMIT
+      const ai2 = await executeGatewayTool({
+        toolId: 'ai.analyze_outlier',
+        input: { video: 'dQw4w9WgXcQ', task: 'outlier_breakdown' },
+        transport: 'web',
+        workspaceId: ws.id,
+        enforceBilling: true,
+        handlerOverride: async () => ({ data: { summary: 'blocked' } }),
+      });
+      expect(ai2.ok).toBe(false);
+      expect(ai2.status).toBe(429);
+      expect(ai2.code).toBe('PRO_FAIR_USE_LIMIT');
+
+      // Non-AI tool still allowed while monthly budget remains: ypp.audit_channel = 15 credits (20 + 15 = 35 <= 45)
+      const nonAi1 = await executeGatewayTool({
+        toolId: 'ypp.audit_channel',
+        input: { channel: '@Fireship' },
+        transport: 'web',
+        workspaceId: ws.id,
+        enforceBilling: true,
+        handlerOverride: async () => ({ data: { overallRiskScore: 12 } }),
+      });
+      expect(nonAi1.ok).toBe(true);
+      expect(nonAi1.meta?.billingMode).toBe('pro_included');
+
+      // Next non-AI call pushes monthly over 45: 35 + 15 = 50 > 45 -> blocked with 429 PRO_FAIR_USE_LIMIT
+      const nonAi2 = await executeGatewayTool({
+        toolId: 'ypp.audit_channel',
+        input: { channel: '@Fireship' },
+        transport: 'web',
+        workspaceId: ws.id,
+        enforceBilling: true,
+        handlerOverride: async () => ({ data: { overallRiskScore: 12 } }),
+      });
+      expect(nonAi2.ok).toBe(false);
+      expect(nonAi2.status).toBe(429);
+      expect(nonAi2.code).toBe('PRO_FAIR_USE_LIMIT');
+
+      const fairUse = await getProFairUseStatus(ws.id);
+      expect(fairUse.isPro).toBe(true);
+      expect(fairUse.monthlyBudgetCredits).toBe(45);
+      expect(fairUse.monthlyUsedCredits).toBe(35);
+      expect(fairUse.monthlyRemainingCredits).toBe(10);
+      expect(fairUse.dailyAiBudgetCredits).toBe(25);
+      expect(fairUse.dailyAiUsedCredits).toBe(20);
+
+      const analytics = await getUsageAnalyticsSummary(ws.id, 30);
+      expect(analytics.windowDays).toBe(30);
+      expect(analytics.totalCalls).toBe(4);
+      expect(analytics.successRatePct).toBe(50);
+      expect(analytics.totalCreditsUsed).toBe(35);
+      expect(analytics.daily).toHaveLength(1);
+      expect(analytics.daily[0]?.calls).toBe(4);
+      expect(analytics.daily[0]?.creditsUsed).toBe(35);
+      expect(analytics.daily[0]?.errors).toBe(2);
+      expect(analytics.byTool).toHaveLength(2);
+      const aiToolRow = analytics.byTool.find(
+        (r) => r.toolId === 'ai.analyze_outlier',
+      );
+      const yppToolRow = analytics.byTool.find(
+        (r) => r.toolId === 'ypp.audit_channel',
+      );
+      expect(aiToolRow?.calls).toBe(2);
+      expect(aiToolRow?.successCalls).toBe(1);
+      expect(aiToolRow?.errorCalls).toBe(1);
+      expect(aiToolRow?.creditsUsed).toBe(20);
+      expect(yppToolRow?.calls).toBe(2);
+      expect(yppToolRow?.creditsUsed).toBe(15);
+      expect(analytics.proFairUse.monthlyUsedCredits).toBe(35);
+
+      // Account & workspace deletion removes workspace rows cleanly
+      await createGatewayApiKey(ws.id, 'Temp Key');
+      await upsertByokVaultSecret(ws.id, 'openai', 'sk-temp-delete');
+      const delRes = await deleteUserAccountAndWorkspace(ws.id, 'u_pro_fair');
+      expect(delRes.deleted).toBe(true);
+      expect(await listGatewayApiKeys(ws.id)).toHaveLength(0);
+      expect(await listByokVaultSecrets(ws.id)).toHaveLength(0);
+    } finally {
+      if (prevMonthly === undefined) {
+        delete process.env.CONTENT_LAB_PRO_MONTHLY_CREDITS;
+      } else {
+        process.env.CONTENT_LAB_PRO_MONTHLY_CREDITS = prevMonthly;
+      }
+      if (prevDailyAi === undefined) {
+        delete process.env.CONTENT_LAB_PRO_DAILY_AI_CREDITS;
+      } else {
+        process.env.CONTENT_LAB_PRO_DAILY_AI_CREDITS = prevDailyAi;
+      }
+    }
   });
 });

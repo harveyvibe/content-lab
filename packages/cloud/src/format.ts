@@ -53,9 +53,11 @@ export const TOOL_PRICING_BY_ID: Record<
   'youtube.mine_comments': { priceUsdMicros: 5_000, byokFree: false },
   'youtube.sponsor_intel': { priceUsdMicros: 4_000, byokFree: false },
   'ypp.audit_channel': { priceUsdMicros: 15_000, byokFree: false },
+  'ypp.ai_review': { priceUsdMicros: 12_000, byokFree: true },
   'ypp.pre_publish_check': { priceUsdMicros: 12_000, byokFree: false },
   'ypp.audit_portfolio': { priceUsdMicros: 10_000, byokFree: false },
   'ai.analyze_outlier': { priceUsdMicros: 20_000, byokFree: true },
+  'ai.coach_chat': { priceUsdMicros: 10_000, byokFree: true },
   'workspace.manage_swipe_file': { priceUsdMicros: 0, byokFree: false },
   'workspace.manage_watchlist': { priceUsdMicros: 2_000, byokFree: false },
 };

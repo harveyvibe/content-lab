@@ -2,16 +2,28 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
+  BarChart3,
   CheckCircle2,
   CreditCard,
   ExternalLink,
+  Gauge,
   Loader2,
   ShieldCheck,
   Sparkles,
   Zap,
 } from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import {
   CREDIT_PACKS,
   formatCredits,
@@ -20,6 +32,7 @@ import {
   type CreditLedgerRecord,
   type GatewayCallLogRecord,
   type GatewayWorkspaceRecord,
+  type UsageAnalyticsSummary,
 } from '@content-lab/cloud/client';
 import { toast } from '@content-lab/ui';
 import {
@@ -41,6 +54,86 @@ interface BillingPayload {
   todaySpendMicros: number;
   ledger: CreditLedgerRecord[];
   callLogs: GatewayCallLogRecord[];
+  usageAnalytics?: UsageAnalyticsSummary;
+}
+
+const TOOL_DISPLAY_NAMES: Record<string, string> = {
+  'ypp.audit_channel': '9-Signal YPP Safety Audit',
+  'ypp.ai_review': 'YPP AI Policy Review',
+  'ypp.pre_publish_check': 'Pre-Publish Flight Check',
+  'ypp.audit_portfolio': 'Portfolio Monitor Audit',
+  'youtube.search_niche_outliers': 'Outlier Niche Search',
+  'youtube.analyze_channel_outliers': 'Channel Explorer',
+  'youtube.get_video_breakdown': 'Video Deep Breakdown',
+  'youtube.research_keywords': 'Keyword Ideas & Competition',
+  'youtube.retention_heatmap': 'Retention Heatmap',
+  'youtube.mine_comments': 'Comment Mining',
+  'youtube.sponsor_intel': 'Sponsor Intelligence',
+  'ai.analyze_outlier': 'AI Packaging Studio',
+  'ai.coach_chat': 'AI Growth Coach',
+  'workspace.manage_watchlist': 'Watchlist Manager',
+  'workspace.manage_swipe_file': 'Swipe File',
+};
+
+function formatShortDay(ymd: string): string {
+  try {
+    const [y, m, d] = ymd.split('-').map(Number);
+    if (!y || !m || !d) return ymd;
+    return new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(Date.UTC(y, m - 1, d)));
+  } catch {
+    return ymd;
+  }
+}
+
+function buildDailySeries(
+  points: UsageAnalyticsSummary['daily'],
+  days: number,
+): Array<{
+  date: string;
+  label: string;
+  calls: number;
+  creditsUsed: number;
+  errors: number;
+}> {
+  const byDate = new Map(points.map((p) => [p.date, p]));
+  const now = new Date();
+  const out: Array<{
+    date: string;
+    label: string;
+    calls: number;
+    creditsUsed: number;
+    errors: number;
+  }> = [];
+
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const dt = new Date(
+      Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate() - offset,
+      ),
+    );
+    const ymd = dt.toISOString().slice(0, 10);
+    const existing = byDate.get(ymd);
+    out.push({
+      date: ymd,
+      label: formatShortDay(ymd),
+      calls: existing?.calls ?? 0,
+      creditsUsed: existing?.creditsUsed ?? 0,
+      errors: existing?.errors ?? 0,
+    });
+  }
+  return out;
+}
+
+function getUsageBarColor(pct: number): string {
+  if (pct >= 95) return 'bg-cl-danger';
+  if (pct >= 75) return 'bg-cl-warm';
+  return 'bg-cl-accent';
 }
 
 const PACK_ORDER: CheckoutPackId[] = [
@@ -119,6 +212,7 @@ function BillingInner() {
     isCheckoutPackId(initialPackParam) ? initialPackParam : null,
   );
   const [portalBusy, setPortalBusy] = useState(false);
+  const [chartWindowDays, setChartWindowDays] = useState<14 | 30>(14);
 
   const loadBilling = useCallback(async () => {
     setLoading(true);
@@ -182,6 +276,34 @@ function BillingInner() {
 
   const workspace = data?.workspace ?? null;
   const isPro = workspace?.plan === 'pro';
+  const usageAnalytics = data?.usageAnalytics ?? null;
+
+  const dailyChartData = useMemo(() => {
+    if (!usageAnalytics) return [];
+    return buildDailySeries(usageAnalytics.daily, chartWindowDays);
+  }, [usageAnalytics, chartWindowDays]);
+
+  const proFairUse = usageAnalytics?.proFairUse ?? null;
+  const monthlyFairUsePct =
+    proFairUse && proFairUse.monthlyBudgetCredits > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (proFairUse.monthlyUsedCredits / proFairUse.monthlyBudgetCredits) *
+              100,
+          ),
+        )
+      : 0;
+  const dailyAiFairUsePct =
+    proFairUse && proFairUse.dailyAiBudgetCredits > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (proFairUse.dailyAiUsedCredits / proFairUse.dailyAiBudgetCredits) *
+              100,
+          ),
+        )
+      : 0;
 
   return (
     <div className="space-y-6">
@@ -414,6 +536,356 @@ function BillingInner() {
           </table>
         </div>
       </section>
+
+      {/* Usage Analytics (Last 30 Days) */}
+      {usageAnalytics && (
+        <section
+          className="rounded-3xl border border-cl-border bg-cl-surface p-6"
+          style={{ boxShadow: 'var(--cl-card-shadow)' }}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <BarChart3
+                  className="h-4 w-4 text-cl-accent"
+                  aria-hidden="true"
+                />
+                <h2 className="text-base font-bold text-cl-ink">
+                  Usage Analytics (Last {usageAnalytics.windowDays} Days)
+                </h2>
+              </div>
+              <p className="mt-1 text-xs text-cl-ink-secondary">
+                Track daily tool executions, credit consumption, latency, and
+                Creator Pro fair-use headroom.
+              </p>
+            </div>
+
+            <div className="inline-flex rounded-xl border border-cl-border bg-cl-surface-subtle p-0.5 text-xs">
+              {([14, 30] as const).map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  onClick={() => setChartWindowDays(days)}
+                  className={`rounded-lg px-3 py-1 font-semibold transition-colors ${
+                    chartWindowDays === days
+                      ? 'bg-cl-surface text-cl-ink shadow-xs'
+                      : 'text-cl-ink-secondary hover:text-cl-ink'
+                  }`}
+                >
+                  {days}d
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Pro Fair-Use Progress Meters */}
+          {proFairUse?.isPro && (
+            <div className="mt-5 grid gap-3 rounded-2xl border border-cl-accent/25 bg-cl-accent-soft/30 p-4 sm:grid-cols-2">
+              <div>
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-cl-ink">
+                    <Gauge
+                      className="h-3.5 w-3.5 text-cl-accent"
+                      aria-hidden="true"
+                    />
+                    Creator Pro Monthly Fair-Use
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-cl-ink">
+                    {proFairUse.monthlyUsedCredits.toLocaleString('en-US')} /{' '}
+                    {proFairUse.monthlyBudgetCredits.toLocaleString('en-US')} cr
+                  </span>
+                </div>
+                <div
+                  className="mt-2 h-2 w-full overflow-hidden rounded-full bg-cl-surface"
+                  role="progressbar"
+                  aria-valuenow={monthlyFairUsePct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Creator Pro monthly fair-use credits"
+                >
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${getUsageBarColor(monthlyFairUsePct)}`}
+                    style={{ width: `${monthlyFairUsePct}%` }}
+                  />
+                </div>
+                <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums text-cl-ink-secondary">
+                  <span>
+                    {proFairUse.monthlyRemainingCredits.toLocaleString('en-US')}{' '}
+                    credits remaining this month
+                  </span>
+                  <span>{monthlyFairUsePct}% used</span>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-cl-ink">
+                    <Sparkles
+                      className="h-3.5 w-3.5 text-cl-accent"
+                      aria-hidden="true"
+                    />
+                    Daily AI Studio Fair-Use
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-cl-ink">
+                    {proFairUse.dailyAiUsedCredits.toLocaleString('en-US')} /{' '}
+                    {proFairUse.dailyAiBudgetCredits.toLocaleString('en-US')} cr
+                  </span>
+                </div>
+                <div
+                  className="mt-2 h-2 w-full overflow-hidden rounded-full bg-cl-surface"
+                  role="progressbar"
+                  aria-valuenow={dailyAiFairUsePct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Creator Pro daily AI fair-use credits"
+                >
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${getUsageBarColor(dailyAiFairUsePct)}`}
+                    style={{ width: `${dailyAiFairUsePct}%` }}
+                  />
+                </div>
+                <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums text-cl-ink-secondary">
+                  <span>Resets daily at 00:00 UTC · BYOK exempt</span>
+                  <span>{dailyAiFairUsePct}% used</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Summary KPI Strip */}
+          <div className="mt-5 grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-4">
+            <div className="rounded-2xl border border-cl-border bg-cl-surface-subtle p-3.5">
+              <div className="text-[11px] text-cl-ink-secondary">Tool Runs</div>
+              <div className="mt-1 font-mono text-lg font-bold text-cl-ink">
+                {usageAnalytics.totalCalls.toLocaleString('en-US')}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-cl-border bg-cl-surface-subtle p-3.5">
+              <div className="text-[11px] text-cl-ink-secondary">
+                Success Rate
+              </div>
+              <div className="mt-1 font-mono text-lg font-bold text-cl-success">
+                {usageAnalytics.successRatePct}%
+              </div>
+            </div>
+            <div className="rounded-2xl border border-cl-border bg-cl-surface-subtle p-3.5">
+              <div className="text-[11px] text-cl-ink-secondary">
+                Credits Used
+              </div>
+              <div className="mt-1 font-mono text-lg font-bold text-cl-accent">
+                {usageAnalytics.totalCreditsUsed.toLocaleString('en-US')}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-cl-border bg-cl-surface-subtle p-3.5">
+              <div className="text-[11px] text-cl-ink-secondary">
+                Avg Latency
+              </div>
+              <div className="mt-1 font-mono text-lg font-bold text-cl-ink">
+                {usageAnalytics.avgLatencyMs.toLocaleString('en-US')} ms
+              </div>
+            </div>
+          </div>
+
+          {/* Daily Runs & Credits BarChart */}
+          <div className="mt-5 rounded-2xl border border-cl-border bg-cl-canvas p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-cl-ink">
+                <Activity
+                  className="h-3.5 w-3.5 text-cl-accent"
+                  aria-hidden="true"
+                />
+                Daily Runs &amp; Credits ({chartWindowDays} Days)
+              </span>
+              <div className="flex items-center gap-4 text-[11px] text-cl-ink-secondary">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-cl-accent" />
+                  Credits Used
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />
+                  Tool Runs
+                </span>
+              </div>
+            </div>
+
+            {usageAnalytics.totalCalls === 0 ? (
+              <div className="flex h-48 items-center justify-center text-xs text-cl-ink-muted">
+                No tool runs recorded in the last {usageAnalytics.windowDays}{' '}
+                days yet. Run an audit or outlier search to populate your usage
+                chart.
+              </div>
+            ) : (
+              <div className="h-60 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={dailyChartData}
+                    margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke="var(--cl-chart-grid)"
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fill: 'var(--cl-chart-axis)', fontSize: 11 }}
+                      axisLine={{ stroke: 'var(--cl-chart-grid)' }}
+                      tickLine={false}
+                      interval={chartWindowDays === 30 ? 3 : 1}
+                    />
+                    <YAxis
+                      yAxisId="credits"
+                      tick={{ fill: 'var(--cl-chart-axis)', fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={42}
+                    />
+                    <YAxis
+                      yAxisId="calls"
+                      orientation="right"
+                      allowDecimals={false}
+                      tick={{ fill: 'var(--cl-chart-axis)', fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={34}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'var(--cl-chart-cursor)' }}
+                      content={({ active, payload }) => {
+                        if (!active || !payload?.[0]) return null;
+                        const point = payload[0].payload as {
+                          date: string;
+                          label: string;
+                          calls: number;
+                          creditsUsed: number;
+                          errors: number;
+                        };
+                        return (
+                          <div className="rounded-xl border border-cl-border bg-cl-surface p-3 text-xs shadow-lg">
+                            <div className="font-semibold text-cl-ink">
+                              {point.label} ({point.date})
+                            </div>
+                            <div className="mt-1.5 space-y-0.5 tabular-nums text-cl-ink-secondary">
+                              <div className="flex items-center justify-between gap-4">
+                                <span>Tool Runs:</span>
+                                <strong className="font-mono text-cl-ink">
+                                  {point.calls}
+                                </strong>
+                              </div>
+                              <div className="flex items-center justify-between gap-4">
+                                <span>Credits Used:</span>
+                                <strong className="font-mono text-cl-accent">
+                                  {point.creditsUsed.toLocaleString('en-US')} cr
+                                </strong>
+                              </div>
+                              {point.errors > 0 && (
+                                <div className="flex items-center justify-between gap-4 text-cl-danger">
+                                  <span>Errors / Blocked:</span>
+                                  <strong className="font-mono">
+                                    {point.errors}
+                                  </strong>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      }}
+                    />
+                    <Bar
+                      yAxisId="credits"
+                      dataKey="creditsUsed"
+                      name="Credits"
+                      fill="var(--cl-accent, #2563eb)"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={24}
+                    />
+                    <Bar
+                      yAxisId="calls"
+                      dataKey="calls"
+                      name="Runs"
+                      fill="#10b981"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={18}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+
+          {/* Per-Tool Usage Breakdown Table */}
+          {usageAnalytics.byTool.length > 0 && (
+            <div className="mt-5">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-cl-ink-secondary">
+                Per-Tool Breakdown
+              </h3>
+              <div className="mt-2.5 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-cl-border text-cl-ink-secondary">
+                      <th className="py-2 pr-4 font-semibold">Tool</th>
+                      <th className="py-2 pr-4 text-right font-semibold">
+                        Calls
+                      </th>
+                      <th className="py-2 pr-4 text-right font-semibold">
+                        Success Rate
+                      </th>
+                      <th className="py-2 pr-4 text-right font-semibold">
+                        Avg Latency
+                      </th>
+                      <th className="py-2 text-right font-semibold">Credits</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-cl-border tabular-nums">
+                    {usageAnalytics.byTool.map((row) => {
+                      const successPct =
+                        row.calls > 0
+                          ? Math.round((row.successCalls / row.calls) * 100)
+                          : 100;
+                      const displayName =
+                        TOOL_DISPLAY_NAMES[row.toolId] ?? row.toolId;
+                      return (
+                        <tr key={row.toolId}>
+                          <td className="py-2.5 pr-4">
+                            <div className="font-semibold text-cl-ink">
+                              {displayName}
+                            </div>
+                            <div className="font-mono text-[10px] text-cl-ink-muted">
+                              {row.toolId}
+                            </div>
+                          </td>
+                          <td className="py-2.5 pr-4 text-right font-mono font-semibold text-cl-ink">
+                            {row.calls.toLocaleString('en-US')}
+                          </td>
+                          <td className="py-2.5 pr-4 text-right font-mono">
+                            <span
+                              className={
+                                successPct >= 90
+                                  ? 'text-cl-success'
+                                  : successPct >= 70
+                                    ? 'text-cl-warm'
+                                    : 'text-cl-danger'
+                              }
+                            >
+                              {successPct}%
+                            </span>
+                          </td>
+                          <td className="py-2.5 pr-4 text-right font-mono text-cl-ink-secondary">
+                            {row.avgLatencyMs.toLocaleString('en-US')} ms
+                          </td>
+                          <td className="py-2.5 text-right font-mono font-bold text-cl-ink">
+                            {row.creditsUsed.toLocaleString('en-US')} cr
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Recent Activity History */}
       {data && (

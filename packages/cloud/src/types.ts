@@ -185,3 +185,40 @@ export interface YouTubeConnectionRecord {
   connectedAt: string;
   updatedAt: string;
 }
+
+export interface ProFairUseStatus {
+  isPro: boolean;
+  monthlyBudgetCredits: number;
+  monthlyUsedCredits: number;
+  monthlyRemainingCredits: number;
+  dailyAiBudgetCredits: number;
+  dailyAiUsedCredits: number;
+  periodStartIso: string;
+}
+
+export interface UsageDailyPoint {
+  date: string;
+  calls: number;
+  creditsUsed: number;
+  errors: number;
+}
+
+export interface UsageToolBreakdownRow {
+  toolId: string;
+  calls: number;
+  successCalls: number;
+  errorCalls: number;
+  creditsUsed: number;
+  avgLatencyMs: number;
+}
+
+export interface UsageAnalyticsSummary {
+  windowDays: number;
+  totalCalls: number;
+  successRatePct: number;
+  totalCreditsUsed: number;
+  avgLatencyMs: number;
+  daily: UsageDailyPoint[];
+  byTool: UsageToolBreakdownRow[];
+  proFairUse: ProFairUseStatus;
+}

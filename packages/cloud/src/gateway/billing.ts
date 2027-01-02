@@ -8,7 +8,12 @@ import {
   gatewayCreditLedger,
   gatewayWorkspaces,
 } from '../db/schema.js';
-import { formatMicroUsd } from '../format.js';
+import {
+  creditsToMicros,
+  formatMicroUsd,
+  microsToCredits,
+  TOOL_PRICING_BY_ID,
+} from '../format.js';
 import type {
   ByokVaultEntryRecord,
   ByokVaultProvider,
@@ -18,7 +23,11 @@ import type {
   GatewayCallLogRecord,
   GatewayTransport,
   GatewayWorkspaceRecord,
+  ProFairUseStatus,
   ToolTelemetrySummary,
+  UsageAnalyticsSummary,
+  UsageDailyPoint,
+  UsageToolBreakdownRow,
 } from '../types.js';
 import {
   decryptVaultSecret,
@@ -31,7 +40,35 @@ import {
 export const DEFAULT_WORKSPACE_ID = 'default';
 export const DEFAULT_STARTER_BALANCE_MICROS = 1_000_000; // $1.00 = 1,000 credits
 export const DEFAULT_DAILY_SPEND_CAP_MICROS = 5_000_000; // $5.00 = 5,000 credits
+export const DEFAULT_PRO_MONTHLY_BUDGET_MICROS = 50_000_000; // $50.00 = 50,000 credits/mo
+export const DEFAULT_PRO_DAILY_AI_BUDGET_MICROS = 5_000_000; // $5.00 = 5,000 AI credits/day
 export const MAX_FREE_TRIAL_ACCOUNTS_PER_IP = 2;
+
+function resolveProMonthlyBudgetMicros(): number {
+  const raw = process.env.CONTENT_LAB_PRO_MONTHLY_CREDITS;
+  if (raw !== undefined && raw.trim() !== '') {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return creditsToMicros(parsed);
+    }
+  }
+  return DEFAULT_PRO_MONTHLY_BUDGET_MICROS;
+}
+
+function resolveProDailyAiBudgetMicros(): number {
+  const raw = process.env.CONTENT_LAB_PRO_DAILY_AI_CREDITS;
+  if (raw !== undefined && raw.trim() !== '') {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return creditsToMicros(parsed);
+    }
+  }
+  return DEFAULT_PRO_DAILY_AI_BUDGET_MICROS;
+}
+
+function isProAiTool(toolId: string): boolean {
+  return toolId.startsWith('ai.') || toolId.startsWith('ypp.ai_review');
+}
 
 export const FREE_AUDIT_TOOL_IDS: ReadonlySet<string> = new Set([
   'ypp.audit_channel',
@@ -724,6 +761,32 @@ export async function reserveWorkspaceExecution(input: {
     Date.parse(ws.proExpiresAt!) > Date.now();
 
   if (isProActive) {
+    const price = Math.max(0, Math.round(input.priceUsdMicros));
+    const fairUse = await getProFairUseStatus(ws.id);
+    const monthlyBudgetMicros = creditsToMicros(fairUse.monthlyBudgetCredits);
+    const monthlyUsedMicros = creditsToMicros(fairUse.monthlyUsedCredits);
+    const dailyAiBudgetMicros = creditsToMicros(fairUse.dailyAiBudgetCredits);
+    const dailyAiUsedMicros = creditsToMicros(fairUse.dailyAiUsedCredits);
+    const aiTool = isProAiTool(input.toolId);
+
+    if (monthlyUsedMicros + price > monthlyBudgetMicros) {
+      return {
+        ok: false,
+        status: 429,
+        code: 'PRO_FAIR_USE_LIMIT',
+        error: `Creator Pro monthly fair-use budget reached (${fairUse.monthlyUsedCredits.toLocaleString('en-US')} / ${fairUse.monthlyBudgetCredits.toLocaleString('en-US')} credits this month). Add a personal BYOK key in Account -> Developer API or wait for next month's reset.`,
+      };
+    }
+
+    if (aiTool && dailyAiUsedMicros + price > dailyAiBudgetMicros) {
+      return {
+        ok: false,
+        status: 429,
+        code: 'PRO_FAIR_USE_LIMIT',
+        error: `Creator Pro daily AI fair-use limit reached (${fairUse.dailyAiUsedCredits.toLocaleString('en-US')} / ${fairUse.dailyAiBudgetCredits.toLocaleString('en-US')} AI credits today). Add a personal BYOK key in Account -> Developer API or try again tomorrow UTC.`,
+      };
+    }
+
     return {
       ok: true,
       reservation: {
@@ -1141,4 +1204,275 @@ export async function getAllToolsTelemetry(): Promise<
     });
   }
   return map;
+}
+
+export async function getProFairUseStatus(
+  workspaceId: string,
+  now = new Date(),
+): Promise<ProFairUseStatus> {
+  const ws = await ensureWorkspace(workspaceId);
+  const db = await ensureCloudDbReady();
+
+  const isPro =
+    ws.plan === 'pro' &&
+    Boolean(ws.proExpiresAt) &&
+    !Number.isNaN(Date.parse(ws.proExpiresAt!)) &&
+    Date.parse(ws.proExpiresAt!) > now.getTime();
+
+  const periodStartIso = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0),
+  ).toISOString();
+  const todayStartIso = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
+
+  const rows = await db
+    .select({
+      toolId: gatewayCallLogs.toolId,
+      createdAt: gatewayCallLogs.createdAt,
+    })
+    .from(gatewayCallLogs)
+    .where(
+      and(
+        eq(gatewayCallLogs.workspaceId, ws.id),
+        eq(gatewayCallLogs.status, 'ok'),
+        eq(gatewayCallLogs.billingMode, 'pro_included'),
+        gte(gatewayCallLogs.createdAt, periodStartIso),
+      ),
+    );
+
+  let monthlyUsedMicros = 0;
+  let dailyAiUsedMicros = 0;
+
+  for (const row of rows) {
+    const imputedMicros = TOOL_PRICING_BY_ID[row.toolId]?.priceUsdMicros ?? 0;
+    monthlyUsedMicros += imputedMicros;
+    if (row.createdAt >= todayStartIso && isProAiTool(row.toolId)) {
+      dailyAiUsedMicros += imputedMicros;
+    }
+  }
+
+  const monthlyBudgetCredits = microsToCredits(resolveProMonthlyBudgetMicros());
+  const monthlyUsedCredits = microsToCredits(monthlyUsedMicros);
+  const monthlyRemainingCredits = Math.max(
+    0,
+    monthlyBudgetCredits - monthlyUsedCredits,
+  );
+  const dailyAiBudgetCredits = microsToCredits(resolveProDailyAiBudgetMicros());
+  const dailyAiUsedCredits = microsToCredits(dailyAiUsedMicros);
+
+  return {
+    isPro,
+    monthlyBudgetCredits,
+    monthlyUsedCredits,
+    monthlyRemainingCredits,
+    dailyAiBudgetCredits,
+    dailyAiUsedCredits,
+    periodStartIso,
+  };
+}
+
+export async function getUsageAnalyticsSummary(
+  workspaceId: string,
+  windowDays = 30,
+  now = new Date(),
+): Promise<UsageAnalyticsSummary> {
+  const ws = await ensureWorkspace(workspaceId);
+  const db = await ensureCloudDbReady();
+
+  const clampedDays = Math.max(1, Math.min(365, Math.round(windowDays || 30)));
+  const windowStartIso = new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() - (clampedDays - 1),
+      0,
+      0,
+      0,
+      0,
+    ),
+  ).toISOString();
+
+  const [rows, proFairUse] = await Promise.all([
+    db
+      .select({
+        toolId: gatewayCallLogs.toolId,
+        status: gatewayCallLogs.status,
+        billingMode: gatewayCallLogs.billingMode,
+        costMicros: gatewayCallLogs.costMicros,
+        latencyMs: gatewayCallLogs.latencyMs,
+        createdAt: gatewayCallLogs.createdAt,
+      })
+      .from(gatewayCallLogs)
+      .where(
+        and(
+          eq(gatewayCallLogs.workspaceId, ws.id),
+          gte(gatewayCallLogs.createdAt, windowStartIso),
+        ),
+      ),
+    getProFairUseStatus(ws.id, now),
+  ]);
+
+  let totalCalls = 0;
+  let totalSuccess = 0;
+  let totalCreditsMicros = 0;
+  let totalLatencyMs = 0;
+
+  const dailyMap = new Map<
+    string,
+    { calls: number; creditsMicros: number; errors: number }
+  >();
+  const toolMap = new Map<
+    string,
+    {
+      calls: number;
+      successCalls: number;
+      errorCalls: number;
+      creditsMicros: number;
+      totalLatencyMs: number;
+    }
+  >();
+
+  for (const row of rows) {
+    totalCalls += 1;
+    const isSuccess = row.status === 'ok' || row.status === 'miss';
+    const isError = row.status === 'error' || row.status === 'denied';
+    if (isSuccess) totalSuccess += 1;
+
+    const imputedProMicros =
+      row.status === 'ok' && row.billingMode === 'pro_included'
+        ? (TOOL_PRICING_BY_ID[row.toolId]?.priceUsdMicros ?? 0)
+        : 0;
+    const effectiveMicros = Math.max(0, row.costMicros) + imputedProMicros;
+    totalCreditsMicros += effectiveMicros;
+    totalLatencyMs += Math.max(0, row.latencyMs);
+
+    const dayKey = row.createdAt.slice(0, 10);
+    const dayEntry = dailyMap.get(dayKey) ?? {
+      calls: 0,
+      creditsMicros: 0,
+      errors: 0,
+    };
+    dayEntry.calls += 1;
+    dayEntry.creditsMicros += effectiveMicros;
+    if (isError) dayEntry.errors += 1;
+    dailyMap.set(dayKey, dayEntry);
+
+    const toolEntry = toolMap.get(row.toolId) ?? {
+      calls: 0,
+      successCalls: 0,
+      errorCalls: 0,
+      creditsMicros: 0,
+      totalLatencyMs: 0,
+    };
+    toolEntry.calls += 1;
+    if (isSuccess) toolEntry.successCalls += 1;
+    if (isError) toolEntry.errorCalls += 1;
+    toolEntry.creditsMicros += effectiveMicros;
+    toolEntry.totalLatencyMs += Math.max(0, row.latencyMs);
+    toolMap.set(row.toolId, toolEntry);
+  }
+
+  const daily: UsageDailyPoint[] = Array.from(dailyMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, entry]) => ({
+      date,
+      calls: entry.calls,
+      creditsUsed: microsToCredits(entry.creditsMicros),
+      errors: entry.errors,
+    }));
+
+  const byTool: UsageToolBreakdownRow[] = Array.from(toolMap.entries())
+    .map(([toolId, entry]) => ({
+      toolId,
+      calls: entry.calls,
+      successCalls: entry.successCalls,
+      errorCalls: entry.errorCalls,
+      creditsUsed: microsToCredits(entry.creditsMicros),
+      avgLatencyMs:
+        entry.calls > 0 ? Math.round(entry.totalLatencyMs / entry.calls) : 0,
+    }))
+    .sort(
+      (a, b) =>
+        b.calls - a.calls ||
+        b.creditsUsed - a.creditsUsed ||
+        a.toolId.localeCompare(b.toolId),
+    );
+
+  return {
+    windowDays: clampedDays,
+    totalCalls,
+    successRatePct:
+      totalCalls > 0 ? Math.round((totalSuccess / totalCalls) * 100) : 100,
+    totalCreditsUsed: microsToCredits(totalCreditsMicros),
+    avgLatencyMs: totalCalls > 0 ? Math.round(totalLatencyMs / totalCalls) : 0,
+    daily,
+    byTool,
+    proFairUse,
+  };
+}
+
+export async function deleteUserAccountAndWorkspace(
+  workspaceId: string,
+  userId: string | null,
+): Promise<{ deleted: boolean }> {
+  await ensureCloudDbReady();
+  const raw = getRawLibsqlClient();
+  const tx = await raw.transaction('write');
+
+  try {
+    const workspaceTables = [
+      'gateway_api_keys',
+      'gateway_byok_vault',
+      'gateway_credit_ledger',
+      'gateway_call_logs',
+      'youtube_connections',
+      'creator_versions',
+      'creator_records',
+      'creator_reports',
+      'creator_schedule',
+      'saved_outliers',
+      'watchlist_channels',
+      'ai_analyses',
+      'published_audit_reports',
+      'portfolio_monitors',
+      'audit_runs',
+    ] as const;
+
+    for (const tableName of workspaceTables) {
+      await tx.execute({
+        sql: `DELETE FROM ${tableName} WHERE workspace_id = ?;`,
+        args: [workspaceId],
+      });
+    }
+
+    const wsDelete = await tx.execute({
+      sql: 'DELETE FROM gateway_workspaces WHERE id = ?;',
+      args: [workspaceId],
+    });
+
+    let userRowsAffected = 0;
+    const trimmedUserId = userId?.trim() || null;
+    if (trimmedUserId) {
+      await tx.execute({
+        sql: 'DELETE FROM session WHERE user_id = ?;',
+        args: [trimmedUserId],
+      });
+      await tx.execute({
+        sql: 'DELETE FROM account WHERE user_id = ?;',
+        args: [trimmedUserId],
+      });
+      const userDelete = await tx.execute({
+        sql: 'DELETE FROM user WHERE id = ?;',
+        args: [trimmedUserId],
+      });
+      userRowsAffected = Number(userDelete.rowsAffected ?? 0);
+    }
+
+    await tx.commit();
+    return {
+      deleted: Number(wsDelete.rowsAffected ?? 0) > 0 || userRowsAffected > 0,
+    };
+  } catch (err) {
+    await tx.rollback().catch(() => {});
+    throw err;
+  }
 }

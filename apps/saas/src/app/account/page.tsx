@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowRight,
   Check,
   Code2,
   Copy,
@@ -15,6 +17,7 @@ import {
   Plus,
   ShieldCheck,
   Trash2,
+  Tv,
   User,
 } from 'lucide-react';
 import {
@@ -28,6 +31,12 @@ import {
 } from '@content-lab/cloud/client';
 import { signOut } from '@content-lab/cloud/auth-client';
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Tabs,
   TabsContent,
   TabsList,
@@ -82,6 +91,11 @@ export default function AccountPage() {
   const [dailyCapCredits, setDailyCapCredits] = useState('5000');
   const [savingCap, setSavingCap] = useState(false);
 
+  // Account deletion modal state
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+
   useEffect(() => {
     setOrigin(window.location.origin);
   }, []);
@@ -135,6 +149,36 @@ export default function AccountPage() {
     toast.success('Signed out.');
     router.push('/');
     router.refresh();
+  }
+
+  async function handleDeleteAccount(e: React.FormEvent) {
+    e.preventDefault();
+    if (deleteConfirmText.trim() !== 'DELETE') return;
+    setDeletingAccount(true);
+    try {
+      const res = await fetch('/api/account', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: 'DELETE' }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error || 'Failed to delete account.');
+      }
+      await signOut().catch(() => {});
+      dispatchQuotaRefresh();
+      setDeleteDialogOpen(false);
+      toast.success(
+        'Your account and all workspace data have been permanently deleted.',
+      );
+      router.push('/');
+      router.refresh();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Unable to delete account.',
+      );
+      setDeletingAccount(false);
+    }
   }
 
   async function handleCreateKey(e: React.FormEvent) {
@@ -415,6 +459,75 @@ export default function AccountPage() {
               </button>
             </div>
           </section>
+
+          {/* Connected YouTube Channel Quick Card */}
+          <section
+            className="rounded-3xl border border-cl-border bg-cl-surface p-6"
+            style={{ boxShadow: 'var(--cl-card-shadow)' }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+                  <Tv className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-cl-ink">
+                    Connected YouTube Channel
+                  </h2>
+                  <p className="mt-1 max-w-xl text-xs leading-relaxed text-cl-ink-secondary">
+                    Connect your YouTube Studio account via read-only Google
+                    OAuth to unlock verified YPP watch-hour progress, real
+                    retention &amp; traffic analytics, and channel-aware AI
+                    Coach advice. Disconnect anytime.
+                  </p>
+                </div>
+              </div>
+              <Link
+                href="/my-channel"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-cl-border-strong bg-cl-surface px-4 py-2.5 text-xs font-semibold text-cl-ink transition-colors hover:bg-cl-surface-subtle"
+              >
+                Manage YouTube Connection
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          </section>
+
+          {/* Danger Zone — Delete Account & Data */}
+          <section
+            className="rounded-3xl border border-cl-danger/30 bg-cl-surface p-6"
+            style={{ boxShadow: 'var(--cl-card-shadow)' }}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-cl-danger-soft text-cl-danger">
+                  <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-cl-danger">
+                    Danger Zone — Delete Account &amp; Data
+                  </h2>
+                  <p className="mt-1 max-w-xl text-xs leading-relaxed text-cl-ink-secondary">
+                    Permanently delete your Content Lab account, active
+                    sessions, workspace, API tokens, encrypted BYOK vault keys,
+                    connected YouTube OAuth tokens, saved videos, watchlists,
+                    audits, AI Coach threads, and usage logs. This action cannot
+                    be undone.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteConfirmText('');
+                  setDeleteDialogOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-cl-danger/40 bg-cl-danger-soft px-4 py-2.5 text-xs font-semibold text-cl-danger transition-colors hover:bg-cl-danger hover:text-white"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Delete Account &amp; Data
+              </button>
+            </div>
+          </section>
         </TabsContent>
 
         {/* TAB 2: DEVELOPER API (Tucked Away) */}
@@ -663,6 +776,86 @@ export default function AccountPage() {
           </section>
         </TabsContent>
       </Tabs>
+
+      {/* Delete Account Confirmation Modal */}
+      <Dialog
+        open={deleteDialogOpen}
+        onOpenChange={(open) => {
+          if (!deletingAccount) {
+            setDeleteDialogOpen(open);
+            if (!open) setDeleteConfirmText('');
+          }
+        }}
+      >
+        <DialogContent className="max-w-md border-cl-border-strong bg-cl-surface p-6 text-cl-ink">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-bold text-cl-danger">
+              <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+              Permanently Delete Account &amp; Data
+            </DialogTitle>
+            <DialogDescription className="pt-1 text-xs leading-relaxed text-cl-ink-secondary">
+              This immediately purges your user account, workspace credits,
+              connected YouTube OAuth tokens, saved videos, watchlists, audits,
+              AI Coach threads, API keys, and encrypted vault secrets. If you
+              have an active Creator Pro subscription, cancel it first in Manage
+              Subscription.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleDeleteAccount} className="mt-4 space-y-4">
+            <div>
+              <label
+                htmlFor="confirm-delete-input"
+                className="block text-xs font-medium text-cl-ink"
+              >
+                Type <code className="rounded bg-cl-surface-subtle px-1.5 py-0.5 font-mono font-bold text-cl-danger">DELETE</code> to confirm:
+              </label>
+              <input
+                id="confirm-delete-input"
+                type="text"
+                autoComplete="off"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="DELETE"
+                className="mt-2 h-10 w-full rounded-xl border border-cl-border-strong bg-cl-surface px-3.5 font-mono text-xs text-cl-ink placeholder:text-cl-ink-muted focus:border-cl-danger focus:outline-none"
+              />
+            </div>
+
+            <DialogFooter className="gap-2 sm:justify-end">
+              <button
+                type="button"
+                disabled={deletingAccount}
+                onClick={() => setDeleteDialogOpen(false)}
+                className="inline-flex h-10 items-center justify-center rounded-xl border border-cl-border-strong bg-cl-surface px-4 text-xs font-semibold text-cl-ink hover:bg-cl-surface-subtle disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  deletingAccount || deleteConfirmText.trim() !== 'DELETE'
+                }
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-cl-danger px-4 text-xs font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-45"
+              >
+                {deletingAccount ? (
+                  <>
+                    <Loader2
+                      className="h-3.5 w-3.5 animate-spin"
+                      aria-hidden="true"
+                    />
+                    Deleting…
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Permanently Delete Account
+                  </>
+                )}
+              </button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
